@@ -566,6 +566,7 @@ fn sharp_png(writer: &Writer<'_>, key: &EmbedKey, embed: &RenderedEmbed) -> Opti
         let svg = match source.kind {
             EmbedKind::Diagram => writer.renderers.diagram.svg(&source.text).ok(),
             EmbedKind::Math => writer.renderers.math.svg(&source.text).ok(),
+            EmbedKind::Plugin => crate::embed::plugin::svg(&source.text).ok(),
             EmbedKind::Image => None,
         };
         if let Some(sharp) =

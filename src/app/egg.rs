@@ -190,7 +190,10 @@ impl Snake {
 /// 作った記録の行（CHANGELOG の版の見出しと、その要約）
 fn roll_lines() -> Vec<(String, bool)> {
     const CHANGELOG: &str = include_str!("../../CHANGELOG.md");
-    let mut lines = vec![("mdview の歩み".to_owned(), true), (String::new(), false)];
+    let mut lines = vec![
+        (format!("{} の歩み", mdview_core::APP_NAME), true),
+        (String::new(), false),
+    ];
     let mut current: Option<String> = None;
     let mut summary = String::new();
     let flush =

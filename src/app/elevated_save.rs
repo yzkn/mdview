@@ -45,7 +45,8 @@ impl App {
             }
         };
         let temp = std::env::temp_dir().join(format!(
-            "mdview-save-{}-{}.tmp",
+            "{}-save-{}-{}.tmp",
+            mdview_core::APP_NAME,
             std::process::id(),
             self.document.version()
         ));

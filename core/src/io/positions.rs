@@ -97,7 +97,10 @@ impl Positions {
 
     /// 1 行 1 件の文字にする
     pub fn to_text(&self) -> String {
-        let mut out = String::from("# mdview がファイルごとの位置を覚える（v3）。手で直さない\n");
+        let mut out = format!(
+            "# {} がファイルごとの位置を覚える（v3）。手で直さない\n",
+            crate::APP_NAME
+        );
         for entry in &self.entries {
             let (len, modified) = entry
                 .stamp

@@ -166,7 +166,7 @@ fn script_text(script_url: &str) -> Result<String, String> {
     } else {
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .timeout_global(Some(WAIT))
-            .user_agent(concat!("mdview/", env!("CARGO_PKG_VERSION")))
+            .user_agent(crate::user_agent())
             .proxy(None)
             .build()
             .into();

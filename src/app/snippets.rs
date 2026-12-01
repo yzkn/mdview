@@ -76,10 +76,9 @@ impl App {
         if word.is_empty() {
             return false;
         }
+        // 設定のものが先（同じ略語ならプラグインのものより勝つ）
         let Some(found) = self
-            .settings
-            .snippets
-            .iter()
+            .all_snippets()
             .find(|s| !s.prefix.is_empty() && s.prefix == word)
             .cloned()
         else {
@@ -205,9 +204,7 @@ impl App {
     /// 絞り込んだ一覧（名前か略語に含む）
     fn picked(&self, query: &str) -> Vec<usize> {
         let query = query.trim().to_lowercase();
-        self.settings
-            .snippets
-            .iter()
+        self.all_snippets()
             .enumerate()
             .filter(|(_, s)| {
                 query.is_empty()
@@ -222,7 +219,7 @@ impl App {
     pub(super) fn pick_snippet(&mut self, index: Option<usize>) -> Task<Message> {
         let query = self.snippet_picker.take().unwrap_or_default();
         let index = index.or_else(|| self.picked(&query).first().copied());
-        if let Some(found) = index.and_then(|i| self.settings.snippets.get(i)).cloned() {
+        if let Some(found) = index.and_then(|i| self.snippet_at(i)).cloned() {
             self.insert_snippet(&found, None);
         }
         self.search_focused = false;
@@ -230,19 +227,21 @@ impl App {
     }
 
     pub(super) fn snippet_picker_view<'a>(&'a self, query: &'a str) -> Element<'a, Message> {
-        let list = column(self.picked(query).into_iter().map(|index| {
-            let s = &self.settings.snippets[index];
+        let list = column(self.picked(query).into_iter().filter_map(|index| {
+            let s = self.snippet_at(index)?;
             let label = if s.prefix.is_empty() {
                 s.name.clone()
             } else {
                 format!("{}　（{}）", s.name, s.prefix)
             };
-            button(text(label).size(12))
-                .padding([2, 6])
-                .width(Length::Fill)
-                .style(button::text)
-                .on_press(Message::SnippetPickerPick(index))
-                .into()
+            Some(
+                button(text(label).size(12))
+                    .padding([2, 6])
+                    .width(Length::Fill)
+                    .style(button::text)
+                    .on_press(Message::SnippetPickerPick(index))
+                    .into(),
+            )
         }));
         container(
             column![

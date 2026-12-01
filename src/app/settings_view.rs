@@ -335,7 +335,10 @@ pub(super) const SUN_KEYS: [&str; 6] = [
     "sun_night_theme",
 ];
 
-pub fn theme_choices(settings: &Settings) -> Vec<ThemePreference> {
+pub fn theme_choices(
+    settings: &Settings,
+    plugin_palettes: &[crate::io::palette::CustomPalette],
+) -> Vec<ThemePreference> {
     let mut choices = vec![
         ThemePreference::System,
         // 日の出・日の入りに合わせる（v2.3.0 R-06）
@@ -357,6 +360,13 @@ pub fn theme_choices(settings: &Settings) -> Vec<ThemePreference> {
             .iter()
             .map(|palette| ThemePreference::Custom(palette.name.clone())),
     );
+    // プラグインの配色（自分の配色と同じ名前のものは出さない。自分の配色が勝つ）
+    for palette in plugin_palettes {
+        let choice = ThemePreference::Custom(palette.name.clone());
+        if !choices.contains(&choice) {
+            choices.push(choice);
+        }
+    }
     choices
 }
 
@@ -1876,7 +1886,7 @@ impl App {
                 line(
                     "配色",
                     fluent::pick_list(
-                        theme_choices(&self.settings),
+                        theme_choices(&self.settings, self.plugins.palettes()),
                         Some(self.settings.theme.clone()),
                         |theme| { Message::Setting(SettingChange::Theme(theme)) }
                     )
@@ -1924,7 +1934,7 @@ impl App {
             // OS に寄せた見た目（v3 R-07）
             with_reset(
                 toggle(
-                    "OS に寄せた見た目にする（字体・角・影・強調色・ボタンの並び。切ると mdview の見た目。字体の切り替えは再起動で効く）",
+                    "OS に寄せた見た目にする（字体・角・影・強調色・ボタンの並び。切るとこのアプリ独自の見た目。字体の切り替えは再起動で効く）",
                     self.settings.look_os,
                     SettingChange::LookOs
                 ),
@@ -2182,7 +2192,7 @@ impl App {
             button(text("既定のアプリの設定を開く").size(12))
                 .padding([4, 10])
                 .on_press(Message::Setting(SettingChange::OpenDefaultApps)),
-            note("Windows では、インストール時に「プログラムから開く」へ mdview を登録できます。"),
+            note("Windows では、インストール時に「プログラムから開く」へこのアプリを登録できます。"),
         ]
         .spacing(10)
         .into()
@@ -2206,7 +2216,7 @@ impl App {
                 reset_change(SUN_KEYS[index], s),
             )
         };
-        let choices: Vec<ThemePreference> = theme_choices(s)
+        let choices: Vec<ThemePreference> = theme_choices(s, self.plugins.palettes())
             .into_iter()
             .filter(|choice| *choice != ThemePreference::Sun)
             .collect();

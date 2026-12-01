@@ -19,6 +19,10 @@ pub fn render_large(kind: EmbedKind, text: &str, scale: f32) -> Result<RenderedE
             let svg = super::MathRenderer::new().svg(text)?;
             super::diagram::rasterize_scaled(&svg, scale, MAX_SIDE)
         }
+        EmbedKind::Plugin => {
+            let svg = super::plugin::svg(text)?;
+            super::diagram::rasterize_scaled(&svg, scale, MAX_SIDE)
+        }
         EmbedKind::Image => {
             let image = ::image::open(text)
                 .map_err(|error| EmbedError::Failed(format!("画像を読めない: {error}")))?;

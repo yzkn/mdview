@@ -199,6 +199,7 @@ fn menu_key(menu: menu::Menu) -> &'static str {
         menu::Menu::Edit => "edit",
         menu::Menu::View => "view",
         menu::Menu::Go => "go",
+        menu::Menu::Plugins => "plugins",
         menu::Menu::Help => "help",
     }
 }
@@ -275,6 +276,11 @@ impl App {
         if self.mcp_confirm.is_some() {
             return Some(Message::McpAnswer(false));
         }
+        if self.plugin_confirm.is_some() {
+            return Some(Message::Plugin(super::plugins::PluginMessage::Answer(
+                false,
+            )));
+        }
         // 発表は Esc で終わる（v2.4.0 R-07 7c）
         if self.presenting.is_some() {
             return Some(Message::TogglePresentation);
@@ -314,6 +320,10 @@ impl App {
         // 打鍵の一覧（v3 R-16）
         if self.key_list.is_some() {
             return Some(Message::CloseKeyList);
+        }
+        // プラグインのパネル
+        if self.plugin_panel.is_some() {
+            return Some(Message::Plugin(super::plugins::PluginMessage::ClosePanel));
         }
         // 図を拡大して見る画面（v2.4.0 R-04）
         if self.figure.is_some() {
@@ -468,6 +478,25 @@ impl App {
             ));
             return self.with_status(out);
         }
+        // プラグインのスクリプトを動かしてよいか
+        if let Some(confirm) = &self.plugin_confirm {
+            out.push(Element::new(
+                "plugin.confirm",
+                "text",
+                confirm.plugin.as_str(),
+            ));
+            out.push(Element::button(
+                "plugin.allow",
+                "許可する",
+                Message::Plugin(super::plugins::PluginMessage::Answer(true)),
+            ));
+            out.push(Element::button(
+                "plugin.deny",
+                "許可しない",
+                Message::Plugin(super::plugins::PluginMessage::Answer(false)),
+            ));
+            return self.with_status(out);
+        }
         // 打っている所の候補（v2.4.0 R-07 7b）。押すと、画面で押したのと同じ道で入れる
         if let Some(completion) = &self.completion {
             for (index, item) in completion.suggestion.items.iter().enumerate() {
@@ -512,10 +541,13 @@ impl App {
                 // 配色は画面の選択肢をそのまま出す（R-13。何が選べるかを試験が見る）
                 if key == "theme" {
                     item.options = Some(
-                        super::settings_view::theme_choices(&self.settings)
-                            .iter()
-                            .map(|choice| choice.as_str().into_owned())
-                            .collect(),
+                        super::settings_view::theme_choices(
+                            &self.settings,
+                            self.plugins.palettes(),
+                        )
+                        .iter()
+                        .map(|choice| choice.as_str().into_owned())
+                        .collect(),
                     );
                 }
                 out.push(item);
@@ -728,7 +760,7 @@ impl App {
             ));
             out.push(Element::button(
                 "about.version",
-                env!("CARGO_PKG_VERSION"),
+                mdview_core::DISPLAY_VERSION,
                 Message::EggPoke(crate::render::EggSpot::Version),
             ));
             out.push(Element::button(
@@ -1224,6 +1256,32 @@ impl App {
                 out.push(element);
             }
         }
+        // プラグインのパネル（文字・ボタン。区切り線は数えない）
+        if let Some(panel) = &self.plugin_panel {
+            out.push(Element::new("plugin.panel", "text", panel.title.as_str()));
+            out.push(Element::button(
+                "plugin.panel.close",
+                "閉じる",
+                Message::Plugin(super::plugins::PluginMessage::ClosePanel),
+            ));
+            for (index, item) in panel.items.iter().enumerate() {
+                match item {
+                    super::plugins::PanelItem::Text(value) => out.push(Element::new(
+                        format!("plugin.panel.{index}"),
+                        "text",
+                        value.as_str(),
+                    )),
+                    super::plugins::PanelItem::Button { label, command } => {
+                        out.push(Element::button(
+                            format!("plugin.panel.{index}"),
+                            label.as_str(),
+                            Message::Plugin(super::plugins::PluginMessage::Run(*command)),
+                        ))
+                    }
+                    super::plugins::PanelItem::Separator => {}
+                }
+            }
+        }
         // 打鍵の一覧（v3 R-16）。1 行ずつ、名前と打鍵
         if let Some(query) = &self.key_list {
             out.push(Element::textbox(
@@ -1455,6 +1513,8 @@ impl App {
         });
         let overlay = if self.mcp_confirm.is_some() {
             "mcp_confirm"
+        } else if self.plugin_confirm.is_some() {
+            "plugin_confirm"
         } else if self.presenting.is_some() {
             "present"
         } else if self.url_dialog.is_some() && !self.confirming {
@@ -1734,7 +1794,9 @@ impl App {
                     return task;
                 }
                 // 割り当てのあるもの・`Alt` + 文字（メニュー）は、購読と同じ道を通す
+                // プラグインの打鍵も同じ道（組み込みに割り当たっていないもの）
                 let mapped = self.keymap.lookup(&chord).is_some()
+                    || self.plugins.lookup(&self.keymap, &chord).is_some()
                     || (chord.alt && !chord.ctrl && matches!(chord.key, ChordKey::Char(_)));
                 if mapped {
                     let task = self.update(Message::KeyChord { chord, free: true });

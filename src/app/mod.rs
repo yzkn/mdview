@@ -51,6 +51,12 @@ mod file;
 // v2.1.0
 // キー割り当て（R-10）
 pub mod keymap;
+// プラグイン（plugin.json の操作・打鍵・配色・スニペット）
+pub(crate) mod plugins;
+// プラグインのスクリプト（JavaScript。専用の糸で動かす）
+mod plugin_script;
+// 別のプロセスで動くプラグイン（C# など。標準入出力で JSON をやりとりする）
+mod plugin_process;
 // 見出しの折りたたみ（R-20）。描画層も段と行の読み替えに使う
 pub(crate) mod fold;
 // 編集の補助（R-06 / R-14 / R-15 / R-16 / R-17）
@@ -374,6 +380,18 @@ pub struct App {
     // --- v2.1.0 ---
     /// キー割り当て（R-10）
     keymap: keymap::Keymap,
+    /// 読み込んだプラグイン
+    plugins: plugins::Plugins,
+    /// スクリプトを動かす糸（初めて動かすときに起こす）
+    plugin_host: Option<plugin_script::Host>,
+    /// スクリプトが動いている最中か（終わるまで次を受けない）
+    plugin_running: bool,
+    /// スクリプトのログ（新しいものが後ろ）
+    plugin_logs: Vec<String>,
+    /// スクリプトを動かしてよいかを聞いている最中
+    plugin_confirm: Option<plugins::PluginConfirm>,
+    /// スクリプトが出したパネル
+    plugin_panel: Option<plugins::Panel>,
     /// 畳んでいる見出し（ブロックの番号。R-20）
     folded: std::collections::BTreeSet<u64>,
     /// 隠している行
@@ -758,7 +776,7 @@ fn browser_from(picker: &picker::Picker, meta: &DocumentMeta) -> browser::Browse
     }
 }
 
-const APP_NAME: &str = "mdview";
+const APP_NAME: &str = mdview_core::APP_NAME;
 
 /// 移動メニューの注意（R-07: 「字句の目安であることをヘルプに書く」）。
 const ABOUT_SEEK_NOTE: &str =
@@ -1127,6 +1145,13 @@ impl App {
                 egg: egg::EggState::default(),
                 patch_choice: None,
                 snippet_session: None,
+                // **起動では読まない**（起動を遅らせない）。窓を出す仕事と並べて裏の糸で読み、届いたら差し替える
+                plugins: plugins::Plugins::default(),
+                plugin_host: None,
+                plugin_running: false,
+                plugin_logs: Vec::new(),
+                plugin_confirm: None,
+                plugin_panel: None,
                 lint: Default::default(),
                 snippet_picker: None,
                 command_palette: None,
@@ -1236,6 +1261,8 @@ impl App {
         // **窓が出てから左半分・右半分へ寄せる**（R-05）。アイコンも窓が出てから当てる
         app.1 = Task::batch([
             from_url,
+            // **最大化で始める窓は、ここで見せる**（隠して作っている。Windows）
+            app.0.show_maximized(),
             app.0.begin_placement(),
             app.0.apply_window_icon(),
             // Mica 風の地の位置合わせに、窓のハンドルを聞く（v2.4.0 R-05）
@@ -1246,6 +1273,11 @@ impl App {
         if app.0.on_top {
             let placement = std::mem::replace(&mut app.1, Task::none());
             app.1 = Task::batch([placement, app.0.apply_on_top()]);
+        }
+        // **プラグインは裏の糸で読む**（起動を遅らせない。試験では利用者のプラグインを読まない）
+        if !cfg!(test) {
+            let placement = std::mem::replace(&mut app.1, Task::none());
+            app.1 = Task::batch([placement, plugins::load_later(false)]);
         }
         // **裏で読んだ文書を受け取る**（v2.2.2）
         if let Some(receiver) = preload {
@@ -1779,6 +1811,7 @@ impl App {
             tidy_menu: (self.settings.lint_fix_menu, self.settings.format_menu),
             read_only: self.read_only,
             has_folds: !self.folded.is_empty(),
+            plugins: &self.plugins,
         }
     }
 
@@ -1802,7 +1835,7 @@ impl App {
                         crate::render::EggSpot::Title
                     ),
                     poke(
-                        text(format!("版数 {}", env!("CARGO_PKG_VERSION")))
+                        text(format!("版数 {}", mdview_core::DISPLAY_VERSION))
                             .size(12)
                             .into(),
                         crate::render::EggSpot::Version
@@ -2404,6 +2437,7 @@ impl App {
             Message::DeleteLine => self.delete_line(),
             Message::JoinLines => self.join_lines(),
             Message::InsertStamp(stamp) => self.insert(&stamp.now()),
+            Message::Plugin(message) => return self.plugin_message(message),
             Message::MatchBracket => self.match_bracket(),
             Message::OpenGoto => {
                 self.goto = Some(String::new());
@@ -3068,6 +3102,7 @@ impl App {
             || self.key_list.is_some()
             || self.figure.is_some()
             || self.mcp_confirm.is_some()
+            || self.plugin_confirm.is_some()
             || self.presenting.is_some()
             || self.url_dialog.is_some()
             || self.settings_screen.is_some()
@@ -3114,6 +3149,10 @@ impl App {
             }
             self.open_menu = None;
             return self.update(command.message());
+        }
+        // プラグインの打鍵（組み込みに割り当たっていないものだけ）
+        if let Some(task) = self.plugin_chord(&chord, free) {
+            return task;
         }
         // 割り当て文字（macOS の OS のメニューでは出さない。v3 R-06）
         if chord.alt && !chord.ctrl && !self.native_menu_bar() {
@@ -5388,10 +5427,7 @@ impl App {
         let ThemePreference::Custom(name) = self.effective_theme() else {
             return None;
         };
-        self.settings
-            .palettes
-            .iter()
-            .find(|palette| palette.name == name)
+        self.palette_named(&name)
     }
 
     pub fn theme(&self) -> iced::Theme {
@@ -5410,7 +5446,7 @@ impl App {
     /// 配色の指定を iced の配色にする。**自分の配色は、元のプリセットに色を上書きして作る**
     pub(super) fn theme_of(&self, preference: &ThemePreference) -> iced::Theme {
         if let ThemePreference::Custom(name) = preference {
-            let Some(palette) = self.settings.palettes.iter().find(|p| p.name == *name) else {
+            let Some(palette) = self.palette_named(name) else {
                 // 消した配色を指していたら OS に合わせる
                 return self.theme_of(&ThemePreference::System);
             };
@@ -5791,6 +5827,8 @@ impl App {
             // MCP から頼まれた確認（v2.4.0 R-06 6c）は、いちばん上に出しているので先に断る
             if self.mcp_confirm.is_some() {
                 escape(|| Message::McpAnswer(false))
+            } else if self.plugin_confirm.is_some() {
+                escape(|| Message::Plugin(plugins::PluginMessage::Answer(false)))
             } else if self.presenting.is_some() {
                 // 発表は Esc で終わる（v2.4.0 R-07 7c）
                 escape(|| Message::TogglePresentation)
@@ -5814,6 +5852,8 @@ impl App {
                 escape(|| Message::CloseCommandPalette)
             } else if self.key_list.is_some() {
                 escape(|| Message::CloseKeyList)
+            } else if self.plugin_panel.is_some() {
+                escape(|| Message::Plugin(plugins::PluginMessage::ClosePanel))
             } else if self.figure.is_some() && self.browser.is_none() {
                 escape(|| Message::Figure(FigureMessage::Close))
             } else if self.diff_screen.is_some() && self.browser.is_none() && !self.search.open {
@@ -5864,7 +5904,7 @@ impl App {
         // 端末から起動すると経過時間が流れていた。`measure-startup.ps1` が立てる
         static LOGGED: std::sync::Once = std::sync::Once::new();
         LOGGED.call_once(|| {
-            if std::env::var("MDVIEW_STARTUP_LOG").as_deref() != Ok("1") {
+            if std::env::var(mdview_core::env_name("STARTUP_LOG")).as_deref() != Ok("1") {
                 return;
             }
             if let Some(start) = crate::PROCESS_START.get() {
@@ -6090,6 +6130,9 @@ impl App {
         let main: Element<'_, Message> = if let Some(confirm) = &self.mcp_confirm {
             // **MCP から頼まれた確認がいちばん先**（v2.4.0 R-06 6c。答えるまで AI が待っている）
             self.mcp_confirm_view(confirm)
+        } else if let Some(confirm) = &self.plugin_confirm {
+            // プラグインのスクリプトを動かしてよいか（答えるまで本文を触らせない）
+            self.plugin_confirm_view(confirm)
         } else if let Some(browser) = &self.browser {
             // **答えるまで本文を触らせない**（確認ダイアログと同じ扱い）。
             // **設定画面より前に見る**（v2.4.0。設定画面の「選ぶ…」から開く）
@@ -6183,6 +6226,10 @@ impl App {
         // 打鍵の一覧（v3 R-16）
         if let Some(query) = &self.key_list {
             body = body.push(fluent::float(self.key_list_view(query)));
+        }
+        // プラグインのパネル
+        if let Some(panel) = &self.plugin_panel {
+            body = body.push(fluent::float(self.plugin_panel_view(panel)));
         }
 
         // 大きすぎるので先頭だけを開いていることを帯で知らせる（v3 R-12）

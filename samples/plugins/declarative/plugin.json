@@ -1,0 +1,38 @@
+{
+  "id": "sample.declarative",
+  "name": "見本（宣言だけ）",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "description": "コードを書かずに、操作・打鍵・配色・スニペットを足す見本",
+  "contributes": {
+    "commands": [
+      {
+        "id": "sample.declarative.note",
+        "title": "注意の枠で囲む",
+        "snippet": "> **注意**: ${selection}$0"
+      },
+      {
+        "id": "sample.declarative.today",
+        "title": "今日の見出しを入れる",
+        "snippet": "## ${date} の作業\n\n- $0\n"
+      }
+    ],
+    "keybindings": [
+      { "command": "sample.declarative.note", "key": "Ctrl+Alt+N" }
+    ],
+    "themes": [
+      {
+        "name": "砂浜（見本）",
+        "base": "light",
+        "colors": {
+          "ui.background": "#fdf6e3",
+          "ui.text": "#586e75",
+          "ui.primary": "#268bd2"
+        }
+      }
+    ],
+    "snippets": [
+      { "name": "やること", "prefix": "todo", "body": "- [ ] $0" }
+    ]
+  }
+}

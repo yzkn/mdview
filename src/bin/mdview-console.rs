@@ -17,6 +17,13 @@
 use std::ffi::OsString;
 use std::process::{Command, ExitCode, Stdio};
 
+/// 本体の名前。**`mdview_core::APP_NAME` と同じ決め方**（組むときの `MDVIEW_APP_NAME`。無ければ mdview）。
+/// 土台のクレートを引かないのは、この入口を小さく保つため
+const APP_NAME: &str = match option_env!("MDVIEW_APP_NAME") {
+    Some(name) => name,
+    None => "mdview",
+};
+
 /// 本体が答えて終わる引数（`src/main.rs` と同じもの）。
 const ANSWERS: [&str; 9] = [
     "-v",
@@ -34,15 +41,16 @@ const ANSWERS: [&str; 9] = [
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
 
-    // **本体は自分の隣にある**（インストーラが同じフォルダへ入れる）
+    // **本体は自分の隣にある**（インストーラが同じフォルダへ入れる）。
+    // 名前はアプリの名前（別名で組んだ版はその名前で入る）
     let body = match std::env::current_exe() {
         Ok(path) => path.with_file_name(if cfg!(windows) {
-            "mdview.exe"
+            format!("{APP_NAME}.exe")
         } else {
-            "mdview"
+            APP_NAME.to_owned()
         }),
         Err(error) => {
-            eprintln!("mdview: 自分の置き場が分かりません: {error}");
+            eprintln!("{APP_NAME}: 自分の置き場が分かりません: {error}");
             return ExitCode::from(1);
         }
     };
@@ -58,11 +66,14 @@ fn main() -> ExitCode {
         // 標準入出力はこの端末のものを渡す（本体はそこへ書く）。
         // **端末が待っていることを本体へ伝える。** 本体は、直接打たれたときに備えて
         // 答えの前に改行を挟むが、ここを通ったときは要らない（空行になる）
-        command.env("MDVIEW_CONSOLE_WAITS", "1");
+        command.env(
+            format!("{}_CONSOLE_WAITS", APP_NAME.to_ascii_uppercase()),
+            "1",
+        );
         return match command.status() {
             Ok(status) => ExitCode::from(status.code().unwrap_or(1).clamp(0, 255) as u8),
             Err(error) => {
-                eprintln!("mdview: {} を起こせません: {error}", body.display());
+                eprintln!("{APP_NAME}: {} を起こせません: {error}", body.display());
                 ExitCode::from(1)
             }
         };
@@ -76,7 +87,7 @@ fn main() -> ExitCode {
     match command.spawn() {
         Ok(_) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("mdview: {} を起こせません: {error}", body.display());
+            eprintln!("{APP_NAME}: {} を起こせません: {error}", body.display());
             ExitCode::from(1)
         }
     }

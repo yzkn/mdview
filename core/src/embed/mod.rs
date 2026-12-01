@@ -12,6 +12,8 @@ pub mod diagram;
 pub mod figure;
 pub mod image;
 mod math;
+// プラグインが描くコードブロック（段 3）
+pub mod plugin;
 mod pool;
 
 // EmbedPool はアプリ層が持つ。JobState はレイアウト層が箱の大きさを決めるのに使う
@@ -35,6 +37,8 @@ pub enum EmbedKind {
     Math,
     /// 画像
     Image,
+    /// プラグインが描くコードブロック（本文は `<言語>\n<本文>`。`embed::plugin`）
+    Plugin,
 }
 
 /// 描画の依頼。
@@ -212,6 +216,10 @@ impl RenderEmbed for Dispatch {
             EmbedKind::Diagram => &self.diagram,
             EmbedKind::Math => &self.math,
             EmbedKind::Image => &self.image,
+            // **挿す描画器は無い**（本体が `embed::plugin` に関数を挿す）。SVG を図と同じように画素にする
+            EmbedKind::Plugin => {
+                return plugin::svg(&source.text).and_then(|svg| diagram::rasterize(&svg));
+            }
         };
         match renderer {
             Some(renderer) => renderer.render(source),

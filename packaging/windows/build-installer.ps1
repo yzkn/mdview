@@ -21,7 +21,18 @@ param(
     [string]$SourceExe,
     [string]$OutputDir,
     # 端末用の入口（mdview.com として入れる。v2.1.3）。既定は SourceExe の隣
-    [string]$ConsoleExe
+    [string]$ConsoleExe,
+    # --- 別名で組む版のための差し替え（既定は mdview のまま） ---
+    # アプリの名前（入れる実行ファイル・インストーラ・関連付けの名前になる）
+    [string]$AppName,
+    # AppId（{{GUID} の形）。**別名の版は必ず変える**（同じだと mdview と上書きし合う）
+    [string]$AppId,
+    # 版数（Cargo.toml の版数に印を足すとき）。数字 4 つのリソース用の版数は Cargo.toml から作る
+    # **$Version とは名付けない**（PowerShell は大文字小文字を区別しないので、下の $version に上書きされる）
+    [string]$DisplayVersion,
+    # 添える文書のフォルダと、スタートメニューから開く文書（フォルダ内の相対パス）
+    [string]$DocsDir,
+    [string]$DocsEntry
 )
 
 $ErrorActionPreference = 'Stop'
@@ -62,6 +73,18 @@ $cargo = Get-Content (Join-Path $repo 'Cargo.toml') -Encoding UTF8
 $line = $cargo | Where-Object { $_ -match '^version\s*=' } | Select-Object -First 1
 if (-not $line) { Fail 'Cargo.toml から version を取れない' }
 $version = ($line -split '"')[1]
+# **差し替えるのは Cargo.toml の版数から始まるものだけ**（数字の部分を Cargo.toml とずらさない）
+if ($DisplayVersion) {
+    if (-not $DisplayVersion.StartsWith($version)) { Fail "-DisplayVersion（$DisplayVersion）が Cargo.toml の版数（$version）で始まらない" }
+    $version = $DisplayVersion
+}
+if (-not $AppName) { $AppName = 'mdview' }
+if ($AppName -ne 'mdview' -and -not $AppId) { Fail '-AppName を変えるときは -AppId も渡す（同じ AppId だと mdview と上書きし合う）' }
+if ($DocsDir) {
+    $DocsDir = Resolve-Full $DocsDir
+    if (-not (Test-Path $DocsDir -PathType Container)) { Fail "文書のフォルダが無い: $DocsDir" }
+    if ($DocsEntry -and -not (Test-Path (Join-Path $DocsDir $DocsEntry))) { Fail "文書の入口が無い: $DocsEntry" }
+}
 
 # `2.0.0-alpha.1` から数字だけを 4 つ取り出す（リソースに入れるため）
 $numbers = [regex]::Matches($version, '\d+') | ForEach-Object { $_.Value }
@@ -109,17 +132,22 @@ Inno Setup が見つからない。次のいずれかで入れる。
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
 
 $script = Join-Path $PSScriptRoot 'mdview.iss'
-& $isccPath `
-    "/DMyAppVersion=$version" `
-    "/DMyFileVersion=$fileVersion" `
-    "/DMySourceExe=$SourceExe" `
-    "/DMyConsoleExe=$ConsoleExe" `
-    "/DMyOutputDir=$OutputDir" `
-    $script
+$defines = @(
+    "/DMyAppVersion=$version",
+    "/DMyFileVersion=$fileVersion",
+    "/DMySourceExe=$SourceExe",
+    "/DMyConsoleExe=$ConsoleExe",
+    "/DMyOutputDir=$OutputDir",
+    "/DMyAppName=$AppName"
+)
+if ($AppId) { $defines += "/DMyAppId=$AppId" }
+if ($DocsDir) { $defines += "/DMyDocsDir=$DocsDir" }
+if ($DocsDir -and $DocsEntry) { $defines += "/DMyDocsEntry=$DocsEntry" }
+& $isccPath @defines $script
 
 if ($LASTEXITCODE -ne 0) { Fail "ISCC が終了コード $LASTEXITCODE で失敗した" }
 
-$setup = Join-Path $OutputDir "mdview-$version-windows-x86_64-setup.exe"
+$setup = Join-Path $OutputDir "$AppName-$version-windows-x86_64-setup.exe"
 if (-not (Test-Path $setup)) { Fail "出来たはずの $setup が無い" }
 
 $size = [math]::Round((Get-Item $setup).Length / 1MB, 1)

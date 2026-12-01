@@ -28,14 +28,14 @@ pub fn registry_file(pid: u32) -> Option<PathBuf> {
 pub fn endpoint(pid: u32) -> String {
     #[cfg(windows)]
     {
-        format!(r"\\.\pipe\mdview-{pid}")
+        format!(r"\\.\pipe\{}-{pid}", mdview_core::APP_NAME)
     }
     #[cfg(not(windows))]
     {
         let base = std::env::var_os("XDG_RUNTIME_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(std::env::temp_dir);
-        base.join(format!("mdview-{pid}.sock"))
+        base.join(format!("{}-{pid}.sock", mdview_core::APP_NAME))
             .to_string_lossy()
             .into_owned()
     }

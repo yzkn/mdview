@@ -23,10 +23,11 @@ const LOG_SHOWN: usize = 30;
 pub fn client_config_example() -> String {
     let exe = std::env::current_exe()
         .map(|path| path.display().to_string())
-        .unwrap_or_else(|_| "mdview".to_owned());
-    let exe = serde_json::to_string(&exe).unwrap_or_else(|_| "\"mdview\"".to_owned());
+        .unwrap_or_else(|_| mdview_core::APP_NAME.to_owned());
+    let exe = serde_json::to_string(&exe).unwrap_or_default();
+    let name = mdview_core::APP_NAME;
     format!(
-        "{{\n  \"mcpServers\": {{\n    \"mdview\": {{\n      \"command\": {exe},\n      \"args\": [\"--mcp\"]\n    }}\n  }}\n}}"
+        "{{\n  \"mcpServers\": {{\n    \"{name}\": {{\n      \"command\": {exe},\n      \"args\": [\"--mcp\"]\n    }}\n  }}\n}}"
     )
 }
 
@@ -34,8 +35,9 @@ pub fn client_config_example() -> String {
 pub fn http_config_example(url: &str, token: &str) -> String {
     let url = serde_json::to_string(url).unwrap_or_default();
     let bearer = serde_json::to_string(&format!("Bearer {token}")).unwrap_or_default();
+    let name = mdview_core::APP_NAME;
     format!(
-        "{{\n  \"mcpServers\": {{\n    \"mdview\": {{\n      \"type\": \"http\",\n      \"url\": {url},\n      \"headers\": {{ \"Authorization\": {bearer} }}\n    }}\n  }}\n}}"
+        "{{\n  \"mcpServers\": {{\n    \"{name}\": {{\n      \"type\": \"http\",\n      \"url\": {url},\n      \"headers\": {{ \"Authorization\": {bearer} }}\n    }}\n  }}\n}}"
     )
 }
 
@@ -96,7 +98,7 @@ impl App {
             );
         }
         section = section.push(note(
-            "合言葉は受け始めるたびに変わります（mdview を開き直したとき・口を変えたとき）。呼ぶ側は Authorization: Bearer <合言葉> を付けます。合言葉は設定フォルダの mcp-http.json にもあります。ほかの PC からはつなげません。",
+            "合言葉は受け始めるたびに変わります（アプリを開き直したとき・口を変えたとき）。呼ぶ側は Authorization: Bearer <合言葉> を付けます。合言葉は設定フォルダの mcp-http.json にもあります。ほかの PC からはつなげません。",
         ));
         section.into()
     }
@@ -113,7 +115,7 @@ impl App {
             heading("MCP サーバー"),
             with_reset(
                 super::settings_view::toggle(
-                    "MCP サーバーを使う（mdview --mcp で起こされたとき・手元の HTTP で受ける）",
+                    "MCP サーバーを使う（--mcp で起こされたとき・手元の HTTP で受ける）",
                     s.mcp_enabled,
                     SettingChange::McpEnabled
                 ),
@@ -127,7 +129,7 @@ impl App {
                 ),
                 reset_bool(s.mcp_headless, d.mcp_headless, SettingChange::McpHeadless(d.mcp_headless)),
             ),
-            note("MCP クライアント（AI のアプリなど）から mdview の機能を呼べます。手元の通り道だけを使い、ネットには口を開けません。"),
+            note("MCP クライアント（AI のアプリなど）からこのアプリの機能を呼べます。手元の通り道だけを使い、ネットには口を開けません。"),
             self.mcp_http_section(screen),
             row![
                 heading("操作ごとの扱い"),
@@ -140,7 +142,7 @@ impl App {
                     ),
             ]
             .align_y(iced::Alignment::Center),
-            note("「確認」は、呼ばれるたびに mdview が許すかどうかを聞きます（窓が無ければ OS のダイアログ）。自動保存を入れている窓を書き換える操作と、パッチを窓へ当てる操作は、「許可」でも確認します。"),
+            note("「確認」は、呼ばれるたびに許すかどうかを聞きます（窓が無ければ OS のダイアログ）。自動保存を入れている窓を書き換える操作と、パッチを窓へ当てる操作は、「許可」でも確認します。"),
         ]
         .spacing(8);
         for (tool, label, _) in TOOLS {

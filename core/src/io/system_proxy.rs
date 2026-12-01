@@ -155,7 +155,7 @@ mod imp {
         detect: bool,
         script: Option<&str>,
     ) -> Option<Option<String>> {
-        let agent = wide(concat!("mdview/", env!("CARGO_PKG_VERSION")));
+        let agent = wide(&crate::user_agent());
         // SAFETY: 名前は 0 で終わる UTF-16。中継の名前と除外は使わない（null）
         let session = unsafe {
             WinHttpOpen(
@@ -589,7 +589,7 @@ mod imp {
             return None;
         }
         let source = Owned(source);
-        let mode = cf_string("mdview.proxy");
+        let mode = cf_string(&format!("{}.proxy", crate::APP_NAME));
         // SAFETY: 自分だけの回し方（mode）で回すので、ほかの仕事は動かない
         unsafe {
             let run_loop = CFRunLoopGetCurrent();

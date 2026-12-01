@@ -143,7 +143,7 @@ mod tests {
     fn the_panel_fits_its_widest_row() {
         let short = vec![Item::Separator];
         assert_eq!(panel(&short), PANEL_MIN);
-        let long = vec![Item::Heading("見出し")];
+        let long = vec![Item::Heading("見出し".to_owned())];
         let _ = long;
         let heading = super::heading(Menu::File);
         assert!(heading > HEADING_PADDING, "見出しの字の幅が 0");

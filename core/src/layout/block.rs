@@ -467,6 +467,8 @@ fn embed_kind_of(language: &str) -> Option<EmbedKind> {
     match language.trim().to_ascii_lowercase().as_str() {
         "mermaid" => Some(EmbedKind::Diagram),
         "math" | "latex" => Some(EmbedKind::Math),
+        // プラグインが描く言語（段 3。組み込みの言語は上で取る）
+        other if crate::embed::plugin::handles(other) => Some(EmbedKind::Plugin),
         _ => None,
     }
 }
@@ -487,8 +489,21 @@ pub fn embed_source(
     let BlockKind::Code { language } = &block.kind else {
         return None;
     };
-    let kind = embed_kind_of(language.as_deref()?)?;
+    let language = language.as_deref()?;
+    let kind = embed_kind_of(language)?;
     let (_, body) = code_body(source);
+
+    // プラグインの図は言語も渡す。**世代を鍵に混ぜる**（読み込み直したら描き直す）
+    if kind == EmbedKind::Plugin {
+        return Some(
+            EmbedSource::new(
+                kind,
+                crate::embed::plugin::source_text(language, body),
+                width,
+            )
+            .with_stamp(Some(crate::embed::plugin::generation())),
+        );
+    }
 
     // 描けない図は原文を見せる（OPEN-210。判断は `embed::diagram` が持つ）
     if kind == EmbedKind::Diagram && !crate::embed::diagram::is_supported(body) {
@@ -572,6 +587,7 @@ fn layout_embed(
         EmbedKind::Diagram => "図",
         EmbedKind::Math => "数式",
         EmbedKind::Image => "画像",
+        EmbedKind::Plugin => "プラグインの図",
     };
 
     match state {

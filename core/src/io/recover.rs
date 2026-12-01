@@ -62,12 +62,14 @@ static PENDING: Mutex<Option<(Option<PathBuf>, Rope)>> = Mutex::new(None);
 /// **差し替えられるようにしてある。** 受け口（`arm`）まで含めて試験するには、
 /// 本物の置き場を汚さずに動かせる必要がある。
 /// 一時フォルダが使えない環境で逃がす口にもなる。
-pub const FOLDER_ENV: &str = "MDVIEW_DRAFT_DIR";
+pub fn folder_env() -> String {
+    crate::env_name("DRAFT_DIR")
+}
 
 fn folder() -> PathBuf {
-    std::env::var_os(FOLDER_ENV)
+    std::env::var_os(folder_env())
         .map(PathBuf::from)
-        .unwrap_or_else(|| std::env::temp_dir().join("mdview"))
+        .unwrap_or_else(|| std::env::temp_dir().join(crate::APP_NAME))
 }
 
 fn body_path(dir: &Path) -> PathBuf {
@@ -289,7 +291,7 @@ mod tests {
         let _guard = lock_env();
         let dir = temp("panic");
         // **本物の置き場を汚さない**
-        std::env::set_var(FOLDER_ENV, &dir);
+        std::env::set_var(folder_env(), &dir);
 
         arm();
         remember(
@@ -306,7 +308,7 @@ mod tests {
         assert_eq!(draft.name(), "もとの文書.md");
 
         forget();
-        std::env::remove_var(FOLDER_ENV);
+        std::env::remove_var(folder_env());
     }
 
     /// **保存したら控えは消える。** 残すと、次に開いたとき身に覚えのない
@@ -315,7 +317,7 @@ mod tests {
     fn forgetting_clears_the_draft() {
         let _guard = lock_env();
         let dir = temp("forget");
-        std::env::set_var(FOLDER_ENV, &dir);
+        std::env::set_var(folder_env(), &dir);
 
         remember(&Rope::from_str("書きかけ"), None);
         save_in(&dir, None, "書きかけ").expect("書ける");
@@ -324,7 +326,7 @@ mod tests {
         forget();
         assert!(pending().is_none(), "控えが残っている");
 
-        std::env::remove_var(FOLDER_ENV);
+        std::env::remove_var(folder_env());
     }
 
     /// 画面に出す名前はファイル名だけ。

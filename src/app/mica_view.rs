@@ -59,7 +59,7 @@ impl App {
     pub(super) fn mica_active(&self) -> bool {
         cfg!(windows)
             && self.settings.window_material == WindowMaterial::Mica
-            && std::env::var("MDVIEW_MICA").as_deref() != Ok("off")
+            && std::env::var(mdview_core::env_name("MICA")).as_deref() != Ok("off")
     }
 
     /// 起動時に窓のハンドルを聞く（`apply_window_icon` と同じ道）

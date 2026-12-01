@@ -356,6 +356,8 @@ pub enum Message {
     },
     /// 何もしない（仕事の終わりを受けるだけのもの）
     Noop,
+    /// プラグインのメニューの操作
+    Plugin(crate::app::plugins::PluginMessage),
     /// 新しい窓を開く（R-09）
     NewWindow,
     /// 新しい窓で開くファイルを選ぶ（R-09）

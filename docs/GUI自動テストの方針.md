@@ -89,7 +89,7 @@ UIA を使う道具（WinAppDriver・FlaUI・pywinauto など）でできるの�
 |`mode`|`edit` / `preview` / `split`|
 |`encoding` `bom` `line_ending`|文字コード・BOM・改行コード|
 |`caret` `selection` `top_line` `line_count` `bytes`|キャレット（0 始まり）・選択（文字も）・先頭行・行数・大きさ|
-|`overlay`|本文を覆っているもの: `settings` `about` `browser` `draft` `confirm` `encoding` `export` `diff`（v2.3.0） `mcp_confirm`（MCP の確認） `present`（発表） `url_dialog`（URL を開く） `figure`（図の拡大）（v2.4.0）、無ければ空|
+|`overlay`|本文を覆っているもの: `settings` `about` `browser` `draft` `confirm` `encoding` `export` `diff`（v2.3.0） `mcp_confirm`（MCP の確認） `plugin_confirm`（プラグインの許可。v3.2.0） `present`（発表） `url_dialog`（URL を開く） `figure`（図の拡大）（v2.4.0）、無ければ空|
 |`settings_page` `open_menu`|開いている設定の分類・メニュー|
 |`notice`|知らせの帯の文字|
 |`search`|`open` `query` `matches` `searching`|
@@ -120,7 +120,7 @@ UIA を使う道具（WinAppDriver・FlaUI・pywinauto など）でできるの�
 
 |場所|ID|役割|
 |---|---|---|
-|メニューバー|`menubar.file` `menubar.edit` `menubar.view` `menubar.go` `menubar.help`|button（`checked` は開いているか）|
+|メニューバー|`menubar.file` `menubar.edit` `menubar.view` `menubar.go` `menubar.plugins`（v3.2.0） `menubar.help`|button（`checked` は開いているか）|
 |開いたメニュー|`menu.<見出し>.<番号>`（上から 0 始まり。区切り線と見出しは数えない）|menuitem / submenu。`value` は併記の打鍵|
 |ステータスバー|`status`（文字）・`status.encoding`（押すと文字コードのダイアログ）|text / button|
 |本文|`editor` `preview`|document（中身は `text` で取る）|
@@ -150,6 +150,8 @@ UIA を使う道具（WinAppDriver・FlaUI・pywinauto など）でできるの�
 |URL を開く（v2.4.0）|`url.input` `url.open` `url.close` `url.recent.<番号>`|textbox / button|
 |指示の候補（Marp。v2.4.0）|`completion.<番号>`（押すと画面で押したのと同じ道で入れる）|button|
 |MCP からの確認（v2.4.0）|`mcp.message` `mcp.allow` `mcp.deny`（これが出ている間は、ほかの要素は出ない）|text / button|
+|プラグインの許可（v3.2.0）|`plugin.confirm`（プラグインの名前）`plugin.allow` `plugin.deny`（これが出ている間は、ほかの要素は出ない）|text / button|
+|プラグインのパネル（v3.2.0）|`plugin.panel`（題）`plugin.panel.close` `plugin.panel.<番号>`（文字か、押すと操作を動かすボタン。区切り線は出ない）|text / button|
 
 - `invoke` / `set_value` の `target` に **name**（画面の文字）を渡すと、**押せる要素の
   うち最初のもの**を使う。メニューの項目は名前で指すのが読みやすい（`"新規"` `"プレビュー"`）

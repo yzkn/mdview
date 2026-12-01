@@ -1,0 +1,19 @@
+{
+  "id": "sample.csharp",
+  "name": "見本（C#）",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "description": "C# で書いたプログラムを別のプロセスで動かす見本（先に dotnet build -c Release を実行する）",
+  "process": {
+    "command": "dotnet",
+    "args": ["bin/Release/net8.0/SamplePlugin.dll"]
+  },
+  "permissions": ["document.read", "document.write"],
+  "contributes": {
+    "commands": [
+      { "id": "sample.csharp.title", "title": "選んだ英単語の頭を大文字にする（C#）" },
+      { "id": "sample.csharp.stats", "title": "見出しを数える（C#）" }
+    ],
+    "codeBlocks": [{ "language": "csbox" }]
+  }
+}

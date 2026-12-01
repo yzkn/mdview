@@ -64,7 +64,7 @@ fn answer_without_a_window() -> Option<String> {
         .iter()
         .any(|arg| arg == "--version" || arg == "-v" || arg == "-V")
     {
-        return Some(format!("{} {}", APP_NAME, env!("CARGO_PKG_VERSION")));
+        return Some(format!("{} {}", APP_NAME, mdview_core::DISPLAY_VERSION));
     }
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
         return Some(format!(
@@ -85,15 +85,15 @@ fn answer_without_a_window() -> Option<String> {
              ファイルを渡すと、その Markdown を開いた状態で起動する。\n\
              2 つ以上渡すと、2 つ目からは別のウィンドウで開く（-r と -t は引き継ぐ）。",
             name = APP_NAME,
-            version = env!("CARGO_PKG_VERSION"),
-            bin = env!("CARGO_PKG_NAME"),
+            version = mdview_core::DISPLAY_VERSION,
+            bin = APP_NAME,
         ));
     }
     None
 }
 
 /// 画面に出すアプリの名前。**アプリ側（`app::APP_NAME`）と同じにする。**
-const APP_NAME: &str = "mdview";
+const APP_NAME: &str = mdview_core::APP_NAME;
 
 /// 窓を出さずに出力する（§27.5 / R-02）。
 ///
@@ -358,6 +358,8 @@ fn main() -> iced::Result {
             size: placement.size,
             position: placement.position,
             maximized: placement.maximized,
+            // **最大化で始める窓は隠して作る**（Windows。開いてから最大化で見せる。`maximize_on_show`）
+            visible: !placement.maximize_on_show,
             level: if placement.on_top {
                 iced::window::Level::AlwaysOnTop
             } else {
@@ -513,7 +515,7 @@ mod console {
         // **`mdview.exe` を直接打ったときだけ、改行を 1 つ挟む。** 端末は GUI のアプリを
         // 待たずにプロンプトを出すので、挟まないと版数がプロンプトの後ろに詰まって出る。
         // 端末用の入口（mdview.com）を通ったときは端末が待つので挟まない（空行になる）
-        if std::env::var_os("MDVIEW_CONSOLE_WAITS").is_none() {
+        if std::env::var_os(mdview_core::env_name("CONSOLE_WAITS")).is_none() {
             println!();
         }
     }

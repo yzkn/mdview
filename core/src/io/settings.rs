@@ -660,6 +660,8 @@ pub struct Settings {
     pub backdrop: super::backdrop::Backdrop,
     /// コマンドパレットで最近使った操作（v2.4.0 R-02。新しい順。メニューの道筋の名前）
     pub command_recent: Vec<String>,
+    /// スクリプトを動かしてよいと答えたプラグイン（`<id>@<スクリプトと許可の指紋>`）。**中身が変われば聞き直す**
+    pub plugins_trusted: Vec<String>,
     /// プレビューを押して編集画面の行へ飛ぶか・その押し方（v2.4.0 R-03）
     pub preview_jump: bool,
     /// プレビューと WYSIWYG の頭に frontmatter の欄を出すか（v2.6.0 R-03）
@@ -911,6 +913,7 @@ impl Default for Settings {
             sun_night_theme: ThemePreference::Dark,
             backdrop: super::backdrop::Backdrop::default(),
             command_recent: Vec::new(),
+            plugins_trusted: Vec::new(),
             preview_jump: true,
             frontmatter_panel: true,
             preview_jump_click: JumpClick::Double,
@@ -969,8 +972,8 @@ impl Default for Settings {
 
 /// 設定を置くフォルダの名前。
 ///
-/// **実行ファイルと同じ名前にする。** 利用者が探すときの手がかりになる
-const FOLDER: &str = "mdview";
+/// **実行ファイルと同じ名前にする。** 利用者が探すときの手がかりになる（別名で組んだ版はその名前）
+const FOLDER: &str = crate::APP_NAME;
 
 /// 名前を変える前のフォルダ（2026-10-02 まで）。
 ///
@@ -983,6 +986,11 @@ const LEGACY_FOLDER: &str = "markdown-viewer";
 /// OS の設定ディレクトリ配下。取れなければ `None`（保存しないだけで動く）。
 pub fn settings_path() -> Option<PathBuf> {
     settings_base().map(|base| base.join(FOLDER).join("settings.toml"))
+}
+
+/// プラグインの置き場（設定と同じフォルダの `plugins`）。取れなければ `None`（プラグインを読まないだけで動く）
+pub fn plugins_dir() -> Option<PathBuf> {
+    settings_base().map(|base| base.join(FOLDER).join("plugins"))
 }
 
 /// `path` のロック用のファイルを排他で掴む（`Settings::lock`）。
@@ -1005,7 +1013,8 @@ fn legacy_settings_path() -> Option<PathBuf> {
 
 fn settings_base() -> Option<PathBuf> {
     // **置き場を差し替えられる**（GUI 自動テスト。利用者の設定を汚さない）
-    if let Some(dir) = std::env::var_os("MDVIEW_CONFIG_DIR").filter(|dir| !dir.is_empty()) {
+    if let Some(dir) = std::env::var_os(crate::env_name("CONFIG_DIR")).filter(|dir| !dir.is_empty())
+    {
         return Some(PathBuf::from(dir));
     }
     let base = if cfg!(windows) {
@@ -1237,6 +1246,14 @@ impl Settings {
             .filter(|name| quotable(name) && !name.contains('|'))
             .collect();
         out.push_str(&format!("command_recent = \"{}\"\n", recent.join("|")));
+        // スクリプトを許したプラグイン。**`|` で区切る**（id と指紋に `|` は無い）
+        let trusted: Vec<&str> = self
+            .plugins_trusted
+            .iter()
+            .map(String::as_str)
+            .filter(|key| quotable(key) && !key.contains('|'))
+            .collect();
+        out.push_str(&format!("plugins_trusted = \"{}\"\n", trusted.join("|")));
         // プレビューから編集の行へ（v2.4.0 R-03）
         out.push_str(&format!(
             "preview_jump = {}\npreview_jump_click = \"{}\"\npreview_follow_caret = {}\nfrontmatter_panel = {}\n",
@@ -1663,6 +1680,14 @@ impl Settings {
                     if let Some(scale) = ranged(value, 1..=FIGURE_SCALE_MAX) {
                         settings.figure_png_scale = scale;
                     }
+                }
+                "plugins_trusted" => {
+                    settings.plugins_trusted = value
+                        .split('|')
+                        .map(str::trim)
+                        .filter(|key| !key.is_empty())
+                        .map(str::to_owned)
+                        .collect();
                 }
                 "command_recent" => {
                     settings.command_recent = value
@@ -2107,6 +2132,7 @@ mod tests {
                 "編集 › 書式 › 太字".to_owned(),
                 "ファイル › 新規".to_owned(),
             ],
+            plugins_trusted: vec!["example.hello@0123456789abcdef".to_owned()],
             preview_jump: false,
             frontmatter_panel: false,
             preview_jump_click: JumpClick::Alt,

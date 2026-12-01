@@ -54,6 +54,12 @@ pub struct Initial {
     pub size: Size,
     pub maximized: bool,
     pub on_top: bool,
+    /// **隠して作り、窓が開いてから最大化で見せる**（Windows。`App::show_maximized`）。
+    ///
+    /// 最大化を指定して作ると、Windows の winit は作る途中で最大化のために窓を一度出す。iced は窓を隠して作り、
+    /// 描く準備ができてから見せるので、**出る → 消える → また出る**になっていた（利用者が見つけた。
+    /// 名前に関係なく、最大化で終えていれば起きる）。立っているときは `maximized` を下ろし、`visible` を偽にして作る
+    pub maximize_on_show: bool,
 }
 
 /// いまの設定から、起動時の窓の置き方を決める（R-02 / R-05）。
@@ -63,6 +69,7 @@ pub fn initial(settings: &Settings) -> Initial {
         position: iced::window::Position::Default,
         size: default_size,
         maximized: false,
+        maximize_on_show: false,
         on_top: match settings.always_on_top {
             OnTop::On => true,
             OnTop::Off => false,
@@ -88,6 +95,11 @@ pub fn initial(settings: &Settings) -> Initial {
             }
             initial.maximized = settings.last_maximized;
         }
+    }
+    // **Windows では隠して作り、開いてから最大化で見せる**（`maximize_on_show`）。元に戻したときの大きさは作った大きさ
+    if cfg!(windows) && initial.maximized {
+        initial.maximized = false;
+        initial.maximize_on_show = true;
     }
     initial
 }
@@ -166,6 +178,41 @@ pub fn half(
     let left = if right { x + width - half } else { x };
     Some((Point::new(left, y), Size::new(half, height)))
 }
+
+/// 隠して作った窓を、最大化した状態で見せる（Windows。`Initial::maximize_on_show`）。
+///
+/// **`SetWindowPlacement` で 1 回だけ見せる**。元に戻したときの大きさ（`rcNormalPosition`）は作ったときのものを使う。
+/// うまくいかなければ `ShowWindow` で最大化して見せる（**見えないまま残さない**）
+#[cfg(windows)]
+fn show_maximized_native(window: &dyn iced::window::Window) {
+    use raw_window_handle::RawWindowHandle;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetWindowPlacement, SetWindowPlacement, ShowWindow, SW_SHOWMAXIMIZED, WINDOWPLACEMENT,
+    };
+
+    let Ok(handle) = window.window_handle() else {
+        return;
+    };
+    let RawWindowHandle::Win32(win32) = handle.as_raw() else {
+        return;
+    };
+    let hwnd = win32.hwnd.get() as windows_sys::Win32::Foundation::HWND;
+    // SAFETY: 窓は生きている（iced が持つ）。構造体は OS の定義どおりで、length を先に入れる
+    unsafe {
+        let mut placement: WINDOWPLACEMENT = std::mem::zeroed();
+        placement.length = std::mem::size_of::<WINDOWPLACEMENT>() as u32;
+        let placed = GetWindowPlacement(hwnd, &mut placement) != 0 && {
+            placement.showCmd = SW_SHOWMAXIMIZED as u32;
+            SetWindowPlacement(hwnd, &placement) != 0
+        };
+        if !placed {
+            ShowWindow(hwnd, SW_SHOWMAXIMIZED);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn show_maximized_native(_window: &dyn iced::window::Window) {}
 
 /// 窓へ、実行ファイルのアイコン（リソース番号 1。build.rs が埋める）を大小とも設定する。
 ///
@@ -570,6 +617,19 @@ impl App {
         })
     }
 
+    /// 隠して作った窓を最大化で見せる（`Initial::maximize_on_show`。起動時に 1 度だけ）。
+    ///
+    /// **起動時の仕事は窓が開いてから流れる**（iced は窓を開き終えてから `App::new` の仕事を流す）ので、窓は必ずある
+    pub(super) fn show_maximized(&self) -> Task<Message> {
+        if !cfg!(windows) || cfg!(test) || !initial(&self.settings).maximize_on_show {
+            return Task::none();
+        }
+        iced::window::latest().then(|id| match id {
+            Some(id) => iced::window::run(id, |window| show_maximized_native(window)).discard(),
+            None => Task::none(),
+        })
+    }
+
     /// 起動時に窓を左半分・右半分へ寄せる（R-05）。
     ///
     /// **窓が出てから、倍率とモニターの大きさを聞いて寄せる。**
@@ -822,6 +882,32 @@ mod tests {
         settings.always_on_top = OnTop::Last;
         settings.last_on_top = true;
         assert!(initial(&settings).on_top);
+    }
+
+    /// 最大化で始める窓は、Windows では隠して作り、開いてから最大化で見せる（出る → 消える → また出る を防ぐ）。
+    /// **元に戻したときの大きさは、前回の窓の大きさのまま**
+    #[test]
+    fn maximized_windows_are_shown_after_opening_on_windows() {
+        let mut settings = Settings {
+            window_placement: WindowPlacement::Last,
+            last_maximized: true,
+            last_window: Some(WindowRect {
+                x: 100.0,
+                y: 100.0,
+                width: 900.0,
+                height: 700.0,
+            }),
+            ..Settings::default()
+        };
+        let placed = initial(&settings);
+        assert_eq!(placed.size, Size::new(900.0, 700.0));
+        assert_eq!(placed.maximized, !cfg!(windows));
+        assert_eq!(placed.maximize_on_show, cfg!(windows));
+        settings.window_placement = WindowPlacement::Maximized;
+        assert_eq!(initial(&settings).maximize_on_show, cfg!(windows));
+        settings.window_placement = WindowPlacement::Center;
+        let centered = initial(&settings);
+        assert!(!centered.maximized && !centered.maximize_on_show);
     }
 
     #[test]

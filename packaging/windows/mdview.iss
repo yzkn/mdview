@@ -27,12 +27,20 @@
   #define MyOutputDir "..\..\dist"
 #endif
 
-#define MyAppName "mdview"
-#define MyAppExe "mdview.exe"
+; **名前と AppId は別名で組む版のために差し替えられる**（build-installer.ps1 の -AppName / -AppId）。
+; 別名の版は AppId を変える。同じだと、mdview と別名の版が上書きし合う
+#ifndef MyAppName
+  #define MyAppName "mdview"
+#endif
+#ifndef MyAppId
+  #define MyAppId "{{8E4C1F26-9A3B-4D57-9E2A-6B1F0C5D7A84}"
+#endif
+#define MyAppExe MyAppName + ".exe"
+; 添える文書のフォルダ（任意）。中身を {app}\docs へ入れ、スタートメニューに置く
 
 [Setup]
 ; **AppId は変えない。** 変えると上書き更新ではなく二重に入る
-AppId={{8E4C1F26-9A3B-4D57-9E2A-6B1F0C5D7A84}
+AppId={#MyAppId}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 VersionInfoVersion={#MyFileVersion}
@@ -47,7 +55,7 @@ PrivilegesRequiredOverridesAllowed=dialog
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir={#MyOutputDir}
-OutputBaseFilename=mdview-{#MyAppVersion}-windows-x86_64-setup
+OutputBaseFilename={#MyAppName}-{#MyAppVersion}-windows-x86_64-setup
 SetupIconFile=..\..\assets\icons\mdview.ico
 UninstallDisplayIcon={app}\{#MyAppExe}
 UninstallDisplayName={#MyAppName} {#MyAppVersion}
@@ -83,18 +91,27 @@ Name: "contextmenu"; Description: "{cm:ContextMenu}"
 Source: "{#MySourceExe}"; DestDir: "{app}"; DestName: "{#MyAppExe}"; Flags: ignoreversion
 ; **端末から `mdview -v` と打つと、こちらが起きる**（.com は .exe より先に選ばれる）。
 ; 本体は GUI のアプリなので端末は終わりを待たないが、こちらはコンソールのアプリなので待つ
-Source: "{#MyConsoleExe}"; DestDir: "{app}"; DestName: "mdview.com"; Flags: ignoreversion
-Source: "..\..\assets\icons\mdview-doc.ico"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#MyConsoleExe}"; DestDir: "{app}"; DestName: "{#MyAppName}.com"; Flags: ignoreversion
+Source: "..\..\assets\icons\mdview-doc.ico"; DestDir: "{app}"; DestName: "{#MyAppName}-doc.ico"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+#ifdef MyDocsDir
+Source: "{#MyDocsDir}\*"; DestDir: "{app}\docs"; Flags: ignoreversion recursesubdirs
+#endif
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExe}"; Tasks: desktopicon
+#ifdef MyDocsDir
+#ifdef MyDocsEntry
+; 文書の入口をアプリ自身で開く（Markdown なので）
+Name: "{autoprograms}\{#MyAppName} の使い方"; Filename: "{app}\{#MyAppExe}"; Parameters: """{app}\docs\{#MyDocsEntry}"""; WorkingDir: "{app}\docs"
+#endif
+#endif
 
 [Registry]
 ; **HKCU へ書く。** 利用者ごとに入れるので、他の利用者へ影響しない
 Root: HKCU; Subkey: "Software\Classes\{#MyAppName}.Document"; ValueType: string; ValueName: ""; ValueData: "Markdown 文書"; Flags: uninsdeletekey; Tasks: associate
-Root: HKCU; Subkey: "Software\Classes\{#MyAppName}.Document\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\mdview-doc.ico"; Flags: uninsdeletekey; Tasks: associate
+Root: HKCU; Subkey: "Software\Classes\{#MyAppName}.Document\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppName}-doc.ico"; Flags: uninsdeletekey; Tasks: associate
 Root: HKCU; Subkey: "Software\Classes\{#MyAppName}.Document\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExe}"" ""%1"""; Flags: uninsdeletekey; Tasks: associate
 
 ; 拡張子ごと。**既定の値は書き換えない。**
@@ -111,6 +128,8 @@ Root: HKCU; Subkey: "Software\Classes\.md\OpenWithProgids"; ValueType: string; V
 Root: HKCU; Subkey: "Software\Classes\.markdown\OpenWithProgids"; ValueType: string; ValueName: "{#MyAppName}.Document"; ValueData: ""; Flags: uninsdeletevalue; Tasks: associate
 
 ; 「プログラムから開く」の一覧へ出す
+; **親のキーごと消す。** 下の 2 つだけに付けると、消したあとに空の shell\open が残る
+Root: HKCU; Subkey: "Software\Classes\Applications\{#MyAppExe}"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\Applications\{#MyAppExe}\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExe}"" ""%1"""; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\Applications\{#MyAppExe}\SupportedTypes"; ValueType: string; ValueName: ".md"; ValueData: ""; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\Applications\{#MyAppExe}\SupportedTypes"; ValueType: string; ValueName: ".markdown"; ValueData: ""; Flags: uninsdeletekey

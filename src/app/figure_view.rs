@@ -56,6 +56,7 @@ fn kind_label(kind: EmbedKind) -> &'static str {
         EmbedKind::Diagram => "図",
         EmbedKind::Math => "数式",
         EmbedKind::Image => "画像",
+        EmbedKind::Plugin => "プラグインの図",
     }
 }
 

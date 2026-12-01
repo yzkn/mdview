@@ -67,7 +67,7 @@ pub fn want(settings: &Settings) {
     if wanted.is_some() {
         STARTED.call_once(|| {
             let _ = std::thread::Builder::new()
-                .name("mdview-mcp-http".to_owned())
+                .name(format!("{}-mcp-http", mdview_core::APP_NAME))
                 .spawn(host_loop);
         });
     }

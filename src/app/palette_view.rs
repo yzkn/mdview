@@ -208,10 +208,13 @@ impl App {
             return out.into();
         };
         let in_use = self.settings.theme == ThemePreference::Custom(palette.name.clone());
-        let presets: Vec<ThemePreference> = super::settings_view::theme_choices(&self.settings)
-            .into_iter()
-            .filter(|choice| !matches!(choice, ThemePreference::Custom(_) | ThemePreference::Sun))
-            .collect();
+        let presets: Vec<ThemePreference> =
+            super::settings_view::theme_choices(&self.settings, self.plugins.palettes())
+                .into_iter()
+                .filter(|choice| {
+                    !matches!(choice, ThemePreference::Custom(_) | ThemePreference::Sun)
+                })
+                .collect();
         out = out
             .push(
                 row![

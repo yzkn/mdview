@@ -303,7 +303,7 @@ pub fn os_dialog_available() -> bool {
     //
     // 切り分けに要るほか、**portal が壊れている実機の逃げ道**にもなる。
     // 画面から確かめる手段が無いと、直したかどうかが分からない
-    if std::env::var("MDVIEW_IN_APP_PICKER").is_ok() {
+    if std::env::var(mdview_core::env_name("IN_APP_PICKER")).is_ok() {
         return false;
     }
     if !cfg!(target_os = "linux") {

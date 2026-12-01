@@ -20,7 +20,7 @@ use crate::render::Message;
 /// アプリの名前のメニューへ移すもの
 const MOVED: [&str; 3] = ["設定…", "終了", "このアプリについて…"];
 /// アプリの名前
-pub const APP_NAME: &str = "mdview";
+pub const APP_NAME: &str = mdview_core::APP_NAME;
 
 /// OS のメニューの中身
 #[derive(Debug, Default)]
@@ -290,7 +290,15 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            ["ファイル", "編集", "表示", "移動", "ウインドウ", "ヘルプ"]
+            [
+                "ファイル",
+                "編集",
+                "表示",
+                "移動",
+                "プラグイン",
+                "ウインドウ",
+                "ヘルプ"
+            ]
         );
         let file = labels(&model.menus[0].1);
         assert!(

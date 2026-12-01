@@ -9,7 +9,7 @@ use crate::edit::lint::{Diagnostic, Fix};
 
 /// 規則（番号・何を見るか）
 pub const RULES: [(&str, &str); 7] = [
-    ("MP001", "知らないテーマ（mdview では default で描く）"),
+    ("MP001", "知らないテーマ（このアプリでは default で描く）"),
     ("MP002", "paginate は true か false"),
     ("MP003", "size は 16:9 か 4:3"),
     ("MP004", "色が読めない（#rgb・#rrggbb・色の名前）"),

@@ -120,7 +120,7 @@ impl Fields<'_> {
             "mode" => self.mode.to_owned(),
             "size" => self.size.clone(),
             "app" => super::APP_NAME.to_owned(),
-            "version" => env!("CARGO_PKG_VERSION").to_owned(),
+            "version" => mdview_core::DISPLAY_VERSION.to_owned(),
             _ => return None,
         })
     }

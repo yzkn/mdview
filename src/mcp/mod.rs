@@ -28,7 +28,8 @@ pub fn run() -> i32 {
     // **設定で切っていれば、つながずに理由を返して終わる**（6c）
     if !Settings::load().mcp_enabled {
         eprintln!(
-            "mdview --mcp: 設定で MCP サーバーを切っています（mdview の設定 → MCP で入れられます）"
+            "{name} --mcp: 設定で MCP サーバーを切っています（{name} の設定 → MCP で入れられます）",
+            name = mdview_core::APP_NAME
         );
         return 1;
     }
@@ -38,7 +39,7 @@ pub fn run() -> i32 {
     {
         Ok(runtime) => runtime,
         Err(error) => {
-            eprintln!("mdview --mcp: 起動できません: {error}");
+            eprintln!("{} --mcp: 起動できません: {error}", mdview_core::APP_NAME);
             return 1;
         }
     };
@@ -53,7 +54,7 @@ pub fn run() -> i32 {
     match result {
         Ok(()) => 0,
         Err(error) => {
-            eprintln!("mdview --mcp: {error}");
+            eprintln!("{} --mcp: {error}", mdview_core::APP_NAME);
             1
         }
     }
@@ -68,7 +69,7 @@ pub struct Source {
     #[schemars(description = "Markdown の本文（path と、どちらか一方。両方あれば text を使う）")]
     pub text: Option<String>,
     #[schemars(
-        description = "true なら、開いている mdview の窓の本文を使う（pid の窓、無ければ select_window で選んだ窓、窓が 1 つならそれ）。本文を書き換える道具は、結果をその窓へ書き戻す（元に戻すで 1 回で戻る）"
+        description = "true なら、開いている窓の本文を使う（pid の窓、無ければ select_window で選んだ窓、窓が 1 つならそれ）。本文を書き換える道具は、結果をその窓へ書き戻す（元に戻すで 1 回で戻る）"
     )]
     pub window: Option<bool>,
     #[schemars(description = "窓のプロセス番号（list_windows で分かる。window=true のとき）")]
@@ -513,7 +514,7 @@ impl MdviewServer {
         }
         let windows = self.live_windows().await;
         match windows.as_slice() {
-            [] => Err("開いている mdview の窓がありません".to_owned()),
+            [] => Err(format!("開いている {} の窓がありません", mdview_core::APP_NAME)),
             [only] => Ok(only["pid"].as_u64().unwrap_or(0) as u32),
             _ => Err(format!(
                 "窓が {} つ開いています。list_windows で選び、select_window か pid で指定してください",
@@ -536,9 +537,10 @@ impl MdviewServer {
                 .is_some_and(|key| key.trim().starts_with("mcp_"))
         {
             log(tool, Permission::Deny, "拒否（MCP の設定）", &detail);
-            return Err(
-                "MCP の設定（mcp_ で始まる鍵）は、mdview の設定画面で変えてください".to_owned(),
-            );
+            return Err(format!(
+                "MCP の設定（mcp_ で始まる鍵）は、{} の設定画面で変えてください",
+                mdview_core::APP_NAME
+            ));
         }
         let window_flag = arguments.get("window").and_then(Value::as_bool) == Some(true);
         let pid = arguments
@@ -548,9 +550,10 @@ impl MdviewServer {
         // **窓が無いときは受けない設定**
         if !settings.mcp_headless && self.live_windows().await.is_empty() {
             log(tool, Permission::Deny, "窓が無いので断った", &detail);
-            return Err(
-                "mdview の設定で、窓が開いていないときは受けないようにしています".to_owned(),
-            );
+            return Err(format!(
+                "{} の設定で、窓が開いていないときは受けないようにしています",
+                mdview_core::APP_NAME
+            ));
         }
         let mut permission = permission_of(&settings.mcp_permissions, tool);
         // 窓の本文を書き換える呼び出しか
@@ -588,7 +591,10 @@ impl MdviewServer {
             }
             Permission::Deny => {
                 log(tool, permission, "拒否（設定）", &detail);
-                Err(format!("mdview の設定で「{tool}」を拒否しています"))
+                Err(format!(
+                    "{} の設定で「{tool}」を拒否しています",
+                    mdview_core::APP_NAME
+                ))
             }
             Permission::Confirm => {
                 if self.ask(window, tool, &detail).await {
@@ -616,12 +622,16 @@ impl MdviewServer {
         }
         // **窓が無いときだけ、そのときだけの確認の窓を出す**（OS のダイアログ）
         let description = format!(
-            "{detail}\n\n（MCP の操作: {tool}。扱いは mdview の設定の「MCP」で変えられます）"
+            "{detail}\n\n（MCP の操作: {tool}。扱いは {name} の設定の「MCP」で変えられます）",
+            name = mdview_core::APP_NAME
         );
         tokio::task::spawn_blocking(move || {
             rfd::MessageDialog::new()
                 .set_level(rfd::MessageLevel::Warning)
-                .set_title("mdview: AI が操作しようとしています")
+                .set_title(format!(
+                    "{}: AI が操作しようとしています",
+                    mdview_core::APP_NAME
+                ))
                 .set_description(description)
                 .set_buttons(rfd::MessageButtons::YesNo)
                 .show()
@@ -732,7 +742,7 @@ impl MdviewServer {
     }
 
     #[tool(
-        description = "Markdown を検査する（markdownlint の規則のうち 17 個。規則のオン・オフは mdview の設定に従う）。指摘（規則・行・説明・直せるか）を返す。fix=true なら直した本文も返す（ファイルは書き換えない）"
+        description = "Markdown を検査する（markdownlint の規則のうち 17 個。規則のオン・オフはアプリの設定に従う）。指摘（規則・行・説明・直せるか）を返す。fix=true なら直した本文も返す（ファイルは書き換えない）"
     )]
     async fn lint_markdown(
         &self,
@@ -908,7 +918,7 @@ impl MdviewServer {
     // ---------------------------------------------------------------- 開いている窓（6b）
 
     #[tool(
-        description = "開いている mdview の窓の一覧（プロセス番号・ファイルのパス・題名・未保存か・読み取り専用か・行数・自動保存を入れているか）"
+        description = "開いている窓の一覧（プロセス番号・ファイルのパス・題名・未保存か・読み取り専用か・行数・自動保存を入れているか）"
     )]
     async fn list_windows(&self) -> Result<CallToolResult, ErrorData> {
         let windows = self.live_windows().await;
@@ -1161,7 +1171,7 @@ impl MdviewServer {
         }
     }
 
-    #[tool(description = "ファイルを mdview の新しい窓で開く")]
+    #[tool(description = "ファイルを新しい窓で開く")]
     async fn open_file(
         &self,
         Parameters(PathRequest { path }): Parameters<PathRequest>,
@@ -1187,7 +1197,7 @@ impl MdviewServer {
     }
 
     #[tool(
-        description = "URL の Markdown を mdview の新しい窓で、読み取り専用で開く（GitHub・GitLab・gist の画面の URL は中身の URL に読み替える）"
+        description = "URL の Markdown を新しい窓で、読み取り専用で開く（GitHub・GitLab・gist の画面の URL は中身の URL に読み替える）"
     )]
     async fn open_url(
         &self,
@@ -1244,7 +1254,7 @@ impl MdviewServer {
         self.ask_window(pid, json!({ "cmd": "close" })).await
     }
 
-    #[tool(description = "mdview を終える（開いているすべての窓を閉じる。未保存の変更は失われる）")]
+    #[tool(description = "アプリを終える（開いているすべての窓を閉じる。未保存の変更は失われる）")]
     async fn quit_app(&self) -> Result<CallToolResult, ErrorData> {
         let mut closed = Vec::new();
         for window in self.live_windows().await {
@@ -1278,7 +1288,7 @@ impl MdviewServer {
     }
 
     #[tool(
-        description = "mdview の設定を変える（settings.toml の鍵と値。開いている窓にもすぐ効く。mcp_ で始まる鍵は変えられない）"
+        description = "アプリの設定を変える（settings.toml の鍵と値。開いている窓にもすぐ効く。mcp_ で始まる鍵は変えられない）"
     )]
     async fn set_setting(
         &self,
@@ -1287,7 +1297,10 @@ impl MdviewServer {
         let key = key.trim().to_owned();
         // **MCP 自身の扱いは AI から変えさせない**（確認を許可に変えて抜けられてしまう）
         if key.starts_with("mcp_") {
-            return failed("MCP の設定（mcp_ で始まる鍵）は、mdview の設定画面で変えてください");
+            return failed(format!(
+                "MCP の設定（mcp_ で始まる鍵）は、{} の設定画面で変えてください",
+                mdview_core::APP_NAME
+            ));
         }
         let Some(written) = toml_value(&value) else {
             return failed("値に \" と改行は使えません");
@@ -1449,11 +1462,11 @@ impl ServerHandler for MdviewServer {
 
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new("mdview", env!("CARGO_PKG_VERSION")))
+            .with_server_info(Implementation::new(mdview_core::APP_NAME, mdview_core::DISPLAY_VERSION))
             .with_instructions(
-                "mdview（Markdown エディタ）の機能を呼ぶ。文書の構造・検査・比較・パッチ・目次・見出しの番号。\
+                "Markdown エディタの機能を呼ぶ。文書の構造・検査・比較・パッチ・目次・見出しの番号。\
                  開いている窓の本文の読み書き・保存・出力・窓の開け閉めもできる。\
-                 壊しうる操作は、利用者が mdview で許したときだけ行う（扱いは mdview の設定の「MCP」で決まる）",
+                 壊しうる操作は、利用者がアプリで許したときだけ行う（扱いはアプリの設定の「MCP」で決まる）",
             )
     }
 }

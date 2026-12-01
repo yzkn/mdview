@@ -26,6 +26,10 @@ pub struct BlockKey {
     ///
     /// これが無いと、倍率を変えても前の大きさで測った結果を引き続ける
     pub size_q: u32,
+    /// プラグインのコードブロックの世代（`embed::plugin::generation`）。**読み込み直したら測り直す**
+    ///
+    /// 読み込む前にコードとして測ったブロックを、図として測り直すため
+    pub plugins: u64,
 }
 
 impl BlockKey {
@@ -34,6 +38,7 @@ impl BlockKey {
             revision,
             width_q: (width.max(0.0) * 2.0).round() as u32,
             size_q: (text_size.max(0.0) * 2.0).round() as u32,
+            plugins: crate::embed::plugin::generation(),
         }
     }
 }

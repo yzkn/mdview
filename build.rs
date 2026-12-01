@@ -10,6 +10,9 @@
 fn main() {
     // アイコンを作り直したら埋め込みもやり直す
     println!("cargo:rerun-if-changed=assets/icons/mdview.ico");
+    // 別名・印つきの版数で組むとき（`mdview_core::APP_NAME` / `DISPLAY_VERSION` と同じ変数）
+    println!("cargo:rerun-if-env-changed=MDVIEW_APP_NAME");
+    println!("cargo:rerun-if-env-changed=MDVIEW_DISPLAY_VERSION");
 
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
@@ -37,7 +40,11 @@ fn main() {
 ///
 /// **版数は `Cargo.toml` から取る。** 2 か所に書くと必ず食い違う。
 fn resource_script() -> String {
-    let version = std::env::var("CARGO_PKG_VERSION").unwrap_or_default();
+    // **プロパティに出す版数と名前は画面と同じにする。** 別名で組む版は環境変数で渡す
+    let version = std::env::var("MDVIEW_DISPLAY_VERSION")
+        .or_else(|_| std::env::var("CARGO_PKG_VERSION"))
+        .unwrap_or_default();
+    let name = std::env::var("MDVIEW_APP_NAME").unwrap_or_else(|_| "mdview".to_owned());
     // `2.0.0-alpha.1` のような版数から、数字 4 つを取り出す
     let numbers: Vec<u16> = version
         .split(|c: char| !c.is_ascii_digit())
@@ -66,11 +73,11 @@ FILETYPE 0x1
   {{
     BLOCK "040904B0"
     {{
-      VALUE "FileDescription", "mdview"
+      VALUE "FileDescription", "{name}"
       VALUE "FileVersion", "{version}"
-      VALUE "InternalName", "mdview"
-      VALUE "OriginalFilename", "mdview.exe"
-      VALUE "ProductName", "mdview"
+      VALUE "InternalName", "{name}"
+      VALUE "OriginalFilename", "{name}.exe"
+      VALUE "ProductName", "{name}"
       VALUE "ProductVersion", "{version}"
     }}
   }}

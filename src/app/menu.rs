@@ -19,11 +19,20 @@ pub enum Menu {
     View,
     /// 移動（v2.1.0 R-07 / R-18 / R-19 / R-20）
     Go,
+    /// プラグイン（プラグインの操作・置き場を開く・読み込み直す）
+    Plugins,
     Help,
 }
 
 impl Menu {
-    pub const ALL: [Menu; 5] = [Menu::File, Menu::Edit, Menu::View, Menu::Go, Menu::Help];
+    pub const ALL: [Menu; 6] = [
+        Menu::File,
+        Menu::Edit,
+        Menu::View,
+        Menu::Go,
+        Menu::Plugins,
+        Menu::Help,
+    ];
 
     /// `Alt` と合わせて押す文字（§7.2）。
     ///
@@ -35,6 +44,7 @@ impl Menu {
             Menu::Edit => 'E',
             Menu::View => 'V',
             Menu::Go => 'G',
+            Menu::Plugins => 'P',
             Menu::Help => 'H',
         }
     }
@@ -45,6 +55,7 @@ impl Menu {
             Menu::Edit => "編集",
             Menu::View => "表示",
             Menu::Go => "移動",
+            Menu::Plugins => "プラグイン",
             Menu::Help => "ヘルプ",
         }
     }
@@ -299,8 +310,8 @@ pub enum Item {
     },
     /// 区切り線
     Separator,
-    /// 押せない見出し（並びの意味を示す）
-    Heading(&'static str),
+    /// 押せない見出し（並びの意味を示す。プラグインの名前も出すので持ち物の文字）
+    Heading(String),
     /// 折りたたみの見出し（押すと開閉する）
     Fold {
         label: &'static str,
@@ -418,6 +429,8 @@ pub struct Context<'a> {
     pub read_only: bool,
     /// 畳んでいる見出しがあるか（R-20）
     pub has_folds: bool,
+    /// 読み込んだプラグイン（プラグインのメニューに出す）
+    pub plugins: &'a super::plugins::Plugins,
 }
 
 impl Context<'_> {
@@ -880,7 +893,7 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
 
         // 移動（R-07 / R-18 / R-19 / R-20）
         Menu::Go => vec![
-            Item::Heading("定義と参照"),
+            Item::Heading("定義と参照".to_owned()),
             Item::action(
                 "定義へ移動",
                 c(Command::Definition),
@@ -967,6 +980,10 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
                 .enabled(context.has_folds)
                 .access('U'),
         ],
+
+        Menu::Plugins => context
+            .plugins
+            .menu_items(context.keymap, !context.busy && !context.read_only),
 
         Menu::Help => vec![
             // 打鍵の一覧（v3 R-16）
@@ -1276,7 +1293,14 @@ mod tests {
             tidy_menu: (true, true),
             read_only: false,
             has_folds: true,
+            plugins: plugins(),
         }
+    }
+
+    fn plugins() -> &'static crate::app::plugins::Plugins {
+        static PLUGINS: std::sync::OnceLock<crate::app::plugins::Plugins> =
+            std::sync::OnceLock::new();
+        PLUGINS.get_or_init(crate::app::plugins::Plugins::default)
     }
 
     /// 上の階層と、下の階層の中身を並べたもの（v3 R-05。試験は名前で探すので、どこにあっても見つかる）
@@ -1414,7 +1438,7 @@ mod tests {
     /// 見出しが並ぶ（§7.2）。
     #[test]
     fn the_menu_bar_lists_every_menu() {
-        assert_eq!(Menu::ALL.len(), 5);
+        assert_eq!(Menu::ALL.len(), 6);
         assert_eq!(Menu::File.label(), "ファイル");
     }
 

@@ -171,7 +171,7 @@ pub fn fetch(url: &str, limit: u64) -> Result<(Vec<u8>, String), String> {
                 .root_certs(ureq::tls::RootCerts::PlatformVerifier)
                 .build(),
         )
-        .user_agent(concat!("mdview/", env!("CARGO_PKG_VERSION")))
+        .user_agent(crate::user_agent())
         .proxy(proxy)
         .build()
         .into();

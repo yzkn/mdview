@@ -1,6 +1,6 @@
 [package]
 name = "mdview"
-version = "3.1.1"
+version = "3.2.1"
 description = "Markdown viewer and editor"
 authors = []
 edition = "2021"
@@ -30,6 +30,9 @@ ropey = "1.6"
 iced = { version = "0.14", features = ["advanced", "tokio", "image-without-codecs"] }
 # merman のサイト設定（htmlLabels の一括無効化）を JSON で渡すため
 serde_json = "1"
+# プラグインのスクリプト（JavaScript）を動かす処理系。**純 Rust で C の部品が要らない**（土台が Linux 版の PAC に使っているものと同じ版。
+# 新しいクレートは増えない）。暦の拡張などは使わないので既定の機能を切る
+boa_engine = { version = "0.22", default-features = false }
 # MCP サーバー（v2.4.0 R-06）。公式の Rust SDK。stdio と、手元の HTTP（6d。Streamable HTTP）
 rmcp = { version = "3.6", default-features = false, features = ["server", "macros", "transport-io", "transport-streamable-http-server"] }
 # 手元の HTTP の受け口（6d）。**127.0.0.1 だけで待つ**
