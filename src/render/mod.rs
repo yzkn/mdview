@@ -137,6 +137,13 @@ pub enum Message {
     OpenMenu(crate::app::Menu),
     /// メニューを閉じる
     CloseMenu,
+    /// 右クリックのメニューを、押した所（窓の中の位置）に開く
+    OpenContextMenu {
+        menu: crate::app::Menu,
+        at: iced::Point,
+    },
+    /// 右クリックのメニューの外を押した。**閉じるだけ**で、下にあるものには届けない
+    DismissContextMenu,
     /// 切り取り
     Cut,
     /// コピー

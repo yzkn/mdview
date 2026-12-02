@@ -234,7 +234,7 @@ mod tests {
     fn the_http_example_carries_the_token() {
         let example = http_config_example("http://127.0.0.1:39217/mcp", "abc");
         let value: serde_json::Value = serde_json::from_str(&example).expect("JSON として読める");
-        let server = &value["mcpServers"]["mdview"];
+        let server = &value["mcpServers"][mdview_core::APP_NAME];
         assert_eq!(server["type"], "http");
         assert_eq!(server["url"], "http://127.0.0.1:39217/mcp");
         assert_eq!(server["headers"]["Authorization"], "Bearer abc");
@@ -245,11 +245,14 @@ mod tests {
     fn the_example_starts_this_program() {
         let example = client_config_example();
         let value: serde_json::Value = serde_json::from_str(&example).expect("JSON として読める");
-        assert_eq!(value["mcpServers"]["mdview"]["args"][0], "--mcp");
+        assert_eq!(
+            value["mcpServers"][mdview_core::APP_NAME]["args"][0],
+            "--mcp"
+        );
         // 名前は分けて書く（公開側の写しの禁止語の検査に当たらないように）
         let name = ["cla", "ude"].concat();
         // **実行ファイルの場所は除いて見る**（置き場のフォルダ名に入っていることがある）
-        let command = value["mcpServers"]["mdview"]["command"]
+        let command = value["mcpServers"][mdview_core::APP_NAME]["command"]
             .as_str()
             .unwrap_or("")
             .to_owned();

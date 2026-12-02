@@ -201,6 +201,8 @@ fn menu_key(menu: menu::Menu) -> &'static str {
         menu::Menu::Go => "go",
         menu::Menu::Plugins => "plugins",
         menu::Menu::Help => "help",
+        menu::Menu::EditorContext => "editor-context",
+        menu::Menu::PreviewContext => "preview-context",
     }
 }
 
@@ -2047,6 +2049,46 @@ impl App {
                     }
                 };
                 let task = self.update(Message::Editor(action));
+                reply_ok(&id, Value::Null);
+                return task;
+            }
+            "context_menu" => {
+                // 右クリック（`target` は `editor`（既定）か `preview`。`x`・`y` は窓の中の位置）。
+                // 編集画面なら `line`・`column` が押した所（選んだ範囲の外ならキャレットが動く）
+                if self.editing_blocked() {
+                    reply_err(&id, "覆うものが出ています");
+                    return Task::none();
+                }
+                let number = |name: &str| request.get(name).and_then(Value::as_f64);
+                let at = iced::Point::new(
+                    number("x").unwrap_or(0.0) as f32,
+                    number("y").unwrap_or(0.0) as f32,
+                );
+                let message = match arg("target").as_deref() {
+                    None | Some("editor") => {
+                        if self.mode == ViewMode::Preview {
+                            reply_err(&id, "本文が出ていません");
+                            return Task::none();
+                        }
+                        Message::Editor(Action::ContextMenu {
+                            line: number("line").unwrap_or(0.0) as usize,
+                            column: number("column").unwrap_or(0.0) as usize,
+                            at,
+                        })
+                    }
+                    Some("preview") => {
+                        if self.mode == ViewMode::Edit {
+                            reply_err(&id, "プレビューが出ていません");
+                            return Task::none();
+                        }
+                        Message::Preview(crate::render::PreviewAction::ContextMenu(at))
+                    }
+                    Some(other) => {
+                        reply_err(&id, format!("知らない相手です: {other}"));
+                        return Task::none();
+                    }
+                };
+                let task = self.update(message);
                 reply_ok(&id, Value::Null);
                 return task;
             }

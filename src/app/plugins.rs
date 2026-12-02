@@ -51,6 +51,12 @@ pub enum PluginMessage {
     Trust(usize),
     /// パネルを閉じる
     ClosePanel,
+    /// 有効・無効を切り替える（id・定義の既定値・切り替えた後に有効か）
+    Switch {
+        id: String,
+        default_on: bool,
+        on: bool,
+    },
     /// 裏の糸で読み終えた（`announce` なら件数を知らせる。読み込み直したとき）
     Loaded {
         plugins: Arc<Plugins>,
@@ -282,10 +288,13 @@ pub struct Plugins {
 }
 
 impl Plugins {
-    /// 置き場から読む（コードブロックを描くスクリプトも読む）
-    pub fn load() -> Self {
+    /// 置き場から読む（コードブロックを描くスクリプトも読む）。**無効のものは読み込まない**
+    pub fn load(switches: &def::Switches) -> Self {
         let dir = crate::io::settings::plugins_dir();
-        let catalog = dir.as_deref().map(def::load_dir).unwrap_or_default();
+        let catalog = dir
+            .as_deref()
+            .map(|dir| def::load_dir_switched(dir, switches))
+            .unwrap_or_default();
         let mut plugins = Self::from_catalog(catalog, dir);
         plugins.read_block_scripts();
         plugins
@@ -397,6 +406,38 @@ impl Plugins {
         &self.catalog.snippets
     }
 
+    /// 右クリックのメニューに足す項目（組み込みの項目の後ろ）。`enabled` が偽なら押せない（出力中・読み取り専用）。
+    /// `when: editorHasSelection` のものは、選んでいるときだけ押せる
+    pub fn context_items(
+        &self,
+        keymap: &Keymap,
+        menu: def::ContextMenu,
+        enabled: bool,
+        has_selection: bool,
+    ) -> Vec<Item> {
+        self.catalog
+            .context_items
+            .iter()
+            .filter(|item| item.menu == menu)
+            .filter_map(|item| {
+                let command = self.catalog.commands.get(item.command)?;
+                let ready = match item.when {
+                    def::When::Always => true,
+                    def::When::EditorHasSelection => has_selection,
+                };
+                Some(Item::Action {
+                    label: command.title.clone(),
+                    accel: self.accel(keymap, item.command),
+                    message: Message::Plugin(PluginMessage::Run(item.command)),
+                    enabled: enabled && ready,
+                    checked: false,
+                    indent: false,
+                    access: None,
+                })
+            })
+            .collect()
+    }
+
     /// プラグインのメニューの中身。`enabled` が偽なら操作は押せない（出力中・読み取り専用）
     pub fn menu_items(&self, keymap: &Keymap, enabled: bool) -> Vec<Item> {
         let mut out = Vec::new();
@@ -419,11 +460,39 @@ impl Plugins {
             }
         }
         if out.is_empty() {
-            out.push(Item::Heading(if self.catalog.plugins.is_empty() {
-                "プラグインはありません".to_owned()
-            } else {
-                "操作を足すプラグインはありません".to_owned()
-            }));
+            out.push(Item::Heading(
+                if self.catalog.plugins.is_empty() && self.catalog.off.is_empty() {
+                    "プラグインはありません".to_owned()
+                } else if self.catalog.plugins.is_empty() {
+                    "有効なプラグインはありません".to_owned()
+                } else {
+                    "操作を足すプラグインはありません".to_owned()
+                },
+            ));
+        }
+        // **有効・無効の切り替え**（印の付いているものが有効。押すと切り替えて読み込み直す）
+        if !self.catalog.plugins.is_empty() || !self.catalog.off.is_empty() {
+            out.push(Item::Separator);
+            out.push(Item::Heading(
+                "有効にするプラグイン（押して切り替え）".to_owned(),
+            ));
+            let on = self.catalog.plugins.iter().map(|p| (&p.manifest, true));
+            let off = self.catalog.off.iter().map(|(m, _)| (m, false));
+            for (manifest, enabled) in on.chain(off) {
+                out.push(Item::Action {
+                    label: manifest.name.clone(),
+                    accel: String::new(),
+                    message: Message::Plugin(PluginMessage::Switch {
+                        id: manifest.id.clone(),
+                        default_on: manifest.enabled_by_default,
+                        on: !enabled,
+                    }),
+                    enabled: true,
+                    checked: enabled,
+                    indent: true,
+                    access: None,
+                });
+            }
         }
         out.push(Item::Separator);
         let plain = |label: &str, message: PluginMessage, access: char| Item::Action {
@@ -475,12 +544,12 @@ impl Plugins {
 ///
 /// **画面の糸では読まない。** フォルダを数え、定義を読んで検査するので、プラグインの数だけ時間が掛かる
 /// （ネットワークのフォルダならなおさら）。起動を遅らせないため
-pub fn load_later(announce: bool) -> Task<Message> {
+pub fn load_later(announce: bool, switches: def::Switches) -> Task<Message> {
     let (reply, answer) = iced::futures::channel::oneshot::channel();
     let spawned = std::thread::Builder::new()
         .name("plugin-load".to_owned())
         .spawn(move || {
-            let _ = reply.send(Plugins::load());
+            let _ = reply.send(Plugins::load(&switches));
         });
     if spawned.is_err() {
         return Task::none();
@@ -497,6 +566,28 @@ pub fn load_later(announce: bool) -> Task<Message> {
 }
 
 impl App {
+    /// 設定にある有効・無効の切り替え
+    pub(super) fn plugin_switches(&self) -> def::Switches {
+        def::Switches {
+            enabled: self.settings.plugins_enabled.clone(),
+            disabled: self.settings.plugins_disabled.clone(),
+        }
+    }
+
+    /// 有効・無効を切り替えて設定に残す。**既定値と同じになったら設定から消す**（定義の既定値に任せる）
+    fn switch_plugin(&mut self, id: &str, default_on: bool, on: bool) {
+        self.settings.plugins_enabled.retain(|x| x != id);
+        self.settings.plugins_disabled.retain(|x| x != id);
+        if on != default_on {
+            if on {
+                self.settings.plugins_enabled.push(id.to_owned());
+            } else {
+                self.settings.plugins_disabled.push(id.to_owned());
+            }
+        }
+        self.touch_settings();
+    }
+
     /// プラグインのメニューの操作
     pub(super) fn plugin_message(&mut self, message: PluginMessage) -> Task<Message> {
         match message {
@@ -520,19 +611,30 @@ impl App {
                     )));
                 }
             }
-            PluginMessage::Reload => return load_later(true),
+            PluginMessage::Reload => return load_later(true, self.plugin_switches()),
+            PluginMessage::Switch { id, default_on, on } => {
+                self.open_menu = None;
+                self.switch_plugin(&id, default_on, on);
+                return load_later(true, self.plugin_switches());
+            }
             PluginMessage::Loaded { plugins, announce } => {
                 // 読み込み直しても、動いているスクリプトの処理系は鍵（中身の指紋）で見分けるので捨てなくてよい
                 self.plugins = Arc::unwrap_or_clone(plugins);
                 self.install_code_blocks();
                 let count = self.plugins.catalog.plugins.len();
+                let off = self.plugins.catalog.off.len();
+                let counts = if off == 0 {
+                    format!("{count} 個")
+                } else {
+                    format!("有効 {count} 個・無効 {off} 個")
+                };
                 let problems = self.plugins.problems(&self.keymap).len();
                 if announce {
                     self.notice = Some(notice::Notice::plain(if problems == 0 {
-                        format!("プラグインを読み込み直しました（{count} 個）")
+                        format!("プラグインを読み込み直しました（{counts}）")
                     } else {
                         format!(
-                            "プラグインを読み込み直しました（{count} 個。問題 {problems} 件は「プラグイン › 読み込みの問題を見る」）"
+                            "プラグインを読み込み直しました（{counts}。問題 {problems} 件は「プラグイン › 読み込みの問題を見る」）"
                         )
                     }));
                 } else if problems > 0 && self.notice.is_none() {
@@ -924,7 +1026,8 @@ impl App {
             } else {
                 for effect in edits {
                     match effect {
-                        Effect::ReplaceSelection(text) => self.replace_selection(text),
+                        Effect::ReplaceSelection(text) => self.replace_selection_keeping(text),
+                        Effect::Insert(text) => self.replace_selection(text),
                         Effect::SetText(text) => self.replace_whole_text(text),
                         Effect::Notify(_) | Effect::Panel(_) => {}
                     }
@@ -936,7 +1039,19 @@ impl App {
         }
     }
 
-    /// 選んでいる所を置き換える（空なら選んでいる所を消す）
+    /// 選んでいる所を置き換え、**置き換えた所を選んだままにする**（組み込みの「選んだ範囲を変換」と同じ。
+    /// 続けて別の変換を掛けられる）。選んでいない・複数の選択・空の文字なら `replace_selection` と同じ
+    pub(super) fn replace_selection_keeping(&mut self, text: &str) {
+        match self.selected() {
+            Some(range) if !self.is_multi() && !text.is_empty() => {
+                let removed = self.document.text().byte_slice(range.clone()).to_string();
+                self.replace_range(range, removed, text.to_owned());
+            }
+            _ => self.replace_selection(text),
+        }
+    }
+
+    /// 選んでいる所を置き換える（空なら選んでいる所を消す）。入れた後は選ばない
     fn replace_selection(&mut self, text: &str) {
         if text.is_empty() {
             if self.selected().is_some() || self.is_multi() {
@@ -1112,19 +1227,502 @@ mod tests {
             .join("plugins")
     }
 
-    /// 見本（samples/plugins）は問題なく読め、組み込みの打鍵とも重ならない
+    /// 見本（samples/plugins）があるか。**見本を入れない一式（業務配布用。名前が mdview でない）でだけ、無くてよい**
+    /// （そのときは見本の試験を飛ばす）。名前が mdview のまま見本が無ければ、置き忘れなので落とす
+    fn samples_present() -> bool {
+        if samples().is_dir() {
+            return true;
+        }
+        assert_ne!(
+            mdview_core::APP_NAME,
+            "mdview",
+            "見本 {} がありません",
+            samples().display()
+        );
+        eprintln!("見本のプラグインが無い一式なので、見本の試験を飛ばす");
+        false
+    }
+
+    /// 見本（samples/plugins）の id（既定で無効のものも含む）
+    fn all_sample_switches() -> def::Switches {
+        let catalog = def::load_dir(&samples());
+        def::Switches {
+            enabled: catalog.off.iter().map(|(m, _)| m.id.clone()).collect(),
+            disabled: Vec::new(),
+        }
+    }
+
+    /// 見本（samples/plugins）は問題なく読め、組み込みの打鍵とも重ならない。
+    /// **v3.2.0 の後に足した見本は既定で無効**（置いただけでは読み込まない）
     #[test]
     fn the_samples_load_without_problems() {
+        if !samples_present() {
+            return;
+        }
         let keymap = Keymap::new(&BTreeMap::new());
         let plugins = Plugins::from_catalog(def::load_dir(&samples()), None);
         assert_eq!(plugins.catalog.plugins.len(), 3);
+        assert_eq!(plugins.catalog.off.len(), 6, "足した見本は既定で無効");
         assert_eq!(plugins.problems(&keymap), Vec::<String>::new());
         assert_eq!(plugins.catalog.code_blocks.len(), 2);
+        // 全部を有効にしても、問題・重なりは無い
+        let all = Plugins::from_catalog(
+            def::load_dir_switched(&samples(), &all_sample_switches()),
+            None,
+        );
+        assert_eq!(all.catalog.plugins.len(), 9);
+        assert!(all.catalog.off.is_empty());
+        assert_eq!(all.problems(&keymap), Vec::<String>::new());
+        assert_eq!(all.catalog.code_blocks.len(), 3);
+        assert_eq!(all.catalog.palettes.len(), 13, "配色 1 + 6 + 6");
+    }
+
+    /// 無効のプラグインもメニューの切り替えの欄に出て、押すと設定に残り、既定値に戻すと設定から消える
+    #[test]
+    fn plugins_can_be_switched_from_the_menu() {
+        if !samples_present() {
+            return;
+        }
+        let keymap = Keymap::new(&BTreeMap::new());
+        let plugins = Plugins::from_catalog(def::load_dir(&samples()), None);
+        let switches: Vec<(String, bool, bool)> = plugins
+            .menu_items(&keymap, true)
+            .into_iter()
+            .filter_map(|item| match item {
+                Item::Action {
+                    message: Message::Plugin(PluginMessage::Switch { id, default_on, .. }),
+                    checked,
+                    ..
+                } => Some((id, default_on, checked)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(switches.len(), 9);
+        assert!(switches
+            .iter()
+            .any(|(id, default_on, checked)| id == "sample.lint" && !default_on && !checked));
+        assert!(switches
+            .iter()
+            .any(|(id, default_on, checked)| id == "sample.javascript" && *default_on && *checked));
+
+        let mut app = App::new().0;
+        app.settings = crate::io::settings::Settings::default();
+        let _ = app.update(Message::Plugin(PluginMessage::Switch {
+            id: "sample.lint".to_owned(),
+            default_on: false,
+            on: true,
+        }));
+        assert_eq!(app.settings.plugins_enabled, vec!["sample.lint".to_owned()]);
+        let _ = app.update(Message::Plugin(PluginMessage::Switch {
+            id: "sample.javascript".to_owned(),
+            default_on: true,
+            on: false,
+        }));
+        assert_eq!(
+            app.settings.plugins_disabled,
+            vec!["sample.javascript".to_owned()]
+        );
+        let _ = app.update(Message::Plugin(PluginMessage::Switch {
+            id: "sample.lint".to_owned(),
+            default_on: false,
+            on: false,
+        }));
+        assert!(
+            app.settings.plugins_enabled.is_empty(),
+            "既定値と同じになったら設定から消す"
+        );
+        let switched = app.plugin_switches();
+        assert_eq!(switched.disabled, vec!["sample.javascript".to_owned()]);
+    }
+
+    /// 見本のスクリプトを 1 回動かす（既定で無効のものも読む）
+    fn run_sample(
+        plugin_id: &str,
+        work: plugin_script::Work,
+        text: &str,
+        selection: &str,
+        path: Option<&str>,
+    ) -> Outcome {
+        let catalog = def::load_dir_switched(&samples(), &all_sample_switches());
+        let plugin = catalog
+            .plugins
+            .iter()
+            .find(|p| p.manifest.id == plugin_id)
+            .unwrap();
+        let info = read_script(plugin).unwrap();
+        let host = plugin_script::Host::start().unwrap();
+        let (reply, answer) = std::sync::mpsc::channel();
+        host.submit(plugin_script::Job {
+            key: info.key.clone(),
+            source: info.source.clone(),
+            file_name: info.file_name.clone(),
+            permissions: info.permissions.clone(),
+            work,
+            snapshot: plugin_script::Snapshot {
+                text: text.to_owned(),
+                selection: selection.to_owned(),
+                path: path.map(str::to_owned),
+            },
+            process: None,
+            reply: Box::new(move |outcome| {
+                let _ = reply.send(outcome);
+            }),
+        })
+        .unwrap();
+        answer.recv().unwrap()
+    }
+
+    fn command(id: &str) -> plugin_script::Work {
+        plugin_script::Work::Command(id.to_owned())
+    }
+
+    /// 文字列加工の見本: 選んだ所を変え、選んでいなければ文書全体を変える
+    #[test]
+    fn the_text_tools_sample_transforms_text() {
+        if !samples_present() {
+            return;
+        }
+        let cases = [
+            ("half-width", "ＡＢＣ１２３！", "ABC123!"),
+            ("full-width", "Ab1", "Ａｂ１"),
+            ("half-kana", "ｶﾞｷﾞﾊﾟｳﾞｱ", "ガギパヴア"),
+            ("katakana", "ひらがな", "ヒラガナ"),
+            ("hiragana", "カタカナ", "かたかな"),
+            ("camel", "user_name_id", "userNameId"),
+            ("snake", "userNameID", "user_name_id"),
+            ("kebab", "UserName", "user-name"),
+            ("constant", "userName", "USER_NAME"),
+            ("pascal", "user name", "UserName"),
+            ("sort-asc", "第10章\n第2章\n第1章", "第1章\n第2章\n第10章"),
+            ("unique", "a\nb\na", "a\nb"),
+            ("numbered", "- a\n- b", "1. a\n2. b"),
+            ("checklist", "a\nb", "- [ ] a\n- [ ] b"),
+            ("unmark", "> a\n- [x] b\n3. c", "a\nb\nc"),
+            (
+                "csv-table",
+                "名前,数\n東京,\"1,000\"",
+                "| 名前 | 数    |\n| ---- | ----- |\n| 東京 | 1,000 |",
+            ),
+            (
+                "format-table",
+                "|a|b|\n|:-|-:|\n|あい|1|",
+                "| a    |   b |\n| :--- | --: |\n| あい |   1 |",
+            ),
+            (
+                "table-csv",
+                "| a | b |\n|---|---|\n| x,y | z |",
+                "a,b\n\"x,y\",z\n",
+            ),
+            ("url-encode", "a b&日", "a%20b%26%E6%97%A5"),
+            ("url-decode", "a%20b%26%E6%97%A5", "a b&日"),
+            ("base64-encode", "日本語😀", "5pel5pys6Kqe8J+YgA=="),
+            ("base64-decode", "5pel5pys6Kqe8J+YgA==", "日本語😀"),
+            (
+                "html-escape",
+                "<a href=\"x\">&</a>",
+                "&lt;a href=&quot;x&quot;&gt;&amp;&lt;/a&gt;",
+            ),
+            ("html-unescape", "&lt;&#x41;&#66;&amp;&nbsp;", "<AB&\u{a0}"),
+            (
+                "json-pretty",
+                "{\"a\":[1,2]}",
+                "{\n  \"a\": [\n    1,\n    2\n  ]\n}",
+            ),
+            ("json-compact", "{ \"a\" : 1 }", "{\"a\":1}"),
+            (
+                "digits",
+                "1234567 と 12.34567 と 999",
+                "1,234,567 と 12.34567 と 999",
+            ),
+            ("kakko", "本", "「本」"),
+            ("json-escape", "a\"b\\c\n", "a\\\"b\\\\c\\n"),
+            ("json-unescape", "a\\\"b\\n\\u3042", "a\"b\nあ"),
+            ("unicode-escape", "aあ😀", "a\\u3042\\uD83D\\uDE00"),
+            ("unicode-unescape", "\\u3042\\u{1F600}", "あ😀"),
+            ("train", "user_name_id", "User-Name-Id"),
+            ("spaced-lower", "userNameId", "user name id"),
+            ("spaced-upper", "user-name", "USER NAME"),
+            (
+                "kanji-to-arabic",
+                "二千二十六年、二〇二六年、三億五千万",
+                "2026年、2026年、350000000",
+            ),
+            (
+                "arabic-to-kanji",
+                "2026年、1,234,567、3.14",
+                "二千二十六年、百二十三万四千五百六十七、3.14",
+            ),
+            (
+                "romaji",
+                "しんばし きゃっと ちゃわん ほっちきす ジャンプ",
+                "shimbashi kyatto chawan hotchikisu jampu",
+            ),
+        ];
+        for (tool, input, expected) in cases {
+            let outcome = run_sample(
+                "sample.text-tools",
+                command(&format!("sample.text-tools.{tool}")),
+                input,
+                input,
+                None,
+            );
+            assert_eq!(outcome.error, None, "{tool}");
+            assert_eq!(
+                outcome.effects,
+                vec![Effect::ReplaceSelection(expected.to_owned())],
+                "{tool}"
+            );
+        }
+        // 選んでいなければ文書全体（知らせも出す）
+        let whole = run_sample(
+            "sample.text-tools",
+            command("sample.text-tools.trim"),
+            "a  \nb\t\n",
+            "",
+            None,
+        );
+        assert_eq!(whole.effects[0], Effect::SetText("a\nb\n".to_owned()));
+        // 選んだ所だけの操作は、選んでいなければ断る（文書は変えない）
+        let refused = run_sample(
+            "sample.text-tools",
+            command("sample.text-tools.csv-table"),
+            "a,b",
+            "",
+            None,
+        );
+        assert!(matches!(refused.effects.as_slice(), [Effect::Notify(_)]));
+        // 読めない JSON は理由を返し、文書は変えない
+        let broken = run_sample(
+            "sample.text-tools",
+            command("sample.text-tools.json-pretty"),
+            "{",
+            "{",
+            None,
+        );
+        assert!(broken.error.is_some() && broken.effects.is_empty());
+        // 一覧のパネルのボタンは、どれも plugin.json にある操作を指す
+        let panel = run_sample(
+            "sample.text-tools",
+            command("sample.text-tools.panel"),
+            "",
+            "",
+            None,
+        );
+        let Some(Effect::Panel(json)) = panel.effects.first() else {
+            panic!("パネルが出ない: {panel:?}");
+        };
+        let catalog = def::load_dir_switched(&samples(), &all_sample_switches());
+        let index = catalog
+            .plugins
+            .iter()
+            .position(|p| p.manifest.id == "sample.text-tools")
+            .unwrap();
+        let parsed = parse_panel(json, index, &catalog).unwrap();
+        assert!(parsed.items.len() > 40);
+    }
+
+    /// 簡易 linter の見本: 言語ごとに問題を見つけ、行を文書の行にずらしてパネルに出す
+    #[test]
+    fn the_lint_sample_finds_problems() {
+        if !samples_present() {
+            return;
+        }
+        let text = [
+            "# 題",                                                     // 1
+            "### 飛んだ見出し",                                         // 2
+            "",                                                         // 3
+            "```json",                                                  // 4
+            "{\"a\": 1, \"a\": 2,}",                                    // 5
+            "```",                                                      // 6
+            "",                                                         // 7
+            "```python",                                                // 8
+            "def f(x=[]):",                                             // 9
+            "    if x == None:",                                        // 10
+            "        print \"hi\"",                                     // 11
+            "    s = \"a == None\"",                                    // 12
+            "```",                                                      // 13
+            "",                                                         // 14
+            "```js",                                                    // 15
+            "var a = 1",                                                // 16
+            "if (a == 2) { debugger }",                                 // 17
+            "```",                                                      // 18
+            "",                                                         // 19
+            "```sql",                                                   // 20
+            "DELETE FROM users;",                                       // 21
+            "SELECT * FROM t WHERE x = NULL;",                          // 22
+            "```",                                                      // 23
+            "",                                                         // 24
+            "```yaml",                                                  // 25
+            "a: 1",                                                     // 26
+            "a: 2",                                                     // 27
+            "b: yes",                                                   // 28
+            "```",                                                      // 29
+            "",                                                         // 30
+            "```html",                                                  // 31
+            "<div><img src=\"x\"></span>",                              // 32
+            "```",                                                      // 33
+            "",                                                         // 34
+            "```dockerfile",                                            // 35
+            "FROM ubuntu",                                              // 36
+            "RUN apt-get install curl",                                 // 37
+            "```",                                                      // 38
+            "",                                                         // 39
+            "```rust",                                                  // 40
+            "fn main() { let s = r#\"{\"#; let c = '{'; x.unwrap(); }", // 41
+            "```",                                                      // 42
+        ]
+        .join("\n");
+        let outcome = run_sample(
+            "sample.lint",
+            command("sample.lint.document"),
+            &text,
+            "",
+            None,
+        );
+        assert_eq!(outcome.error, None, "{:?}", outcome.logs);
+        let Some(Effect::Panel(json)) = outcome.effects.first() else {
+            panic!("パネルが出ない: {outcome:?}");
+        };
+        let value: serde_json::Value = serde_json::from_str(json).unwrap();
+        let lines: Vec<String> = value["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|item| item["text"].as_str().map(str::to_owned))
+            .collect();
+        let has = |line: usize, rule: &str| {
+            lines.iter().any(|text| {
+                text.starts_with(&format!("{line} 行目")) && text.contains(&format!("（{rule}）"))
+            })
+        };
+        for (line, rule) in [
+            (2, "MD001"),
+            (5, "duplicate-key"),
+            (5, "trailing-comma"),
+            (9, "mutable-default"),
+            (10, "none-compare"),
+            (11, "py2-print"),
+            (16, "no-var"),
+            (17, "eqeqeq"),
+            (17, "no-debugger"),
+            (21, "delete-without-where"),
+            (22, "select-star"),
+            (22, "null-compare"),
+            (27, "duplicate-key"),
+            (28, "truthy"),
+            (32, "img-alt"),
+            (32, "tag-mismatch"),
+            (36, "from-tag"),
+            (37, "apt-yes"),
+            (41, "unwrap"),
+        ] {
+            assert!(has(line, rule), "{line} 行目の {rule} が無い: {lines:#?}");
+        }
+        assert!(!has(12, "none-compare"), "文字列の中は見ない: {lines:#?}");
+        assert!(
+            !lines
+                .iter()
+                .any(|t| t.starts_with("41 行目") && t.contains("bracket")),
+            "Rust の生の文字列・文字の中の括弧は数えない: {lines:#?}"
+        );
+
+        // 文書の言語が拡張子で決まるとき（.py）は全体を検査する。JavaScript は構文も見る
+        let python = run_sample(
+            "sample.lint",
+            command("sample.lint.document"),
+            "x = (1,\n",
+            "",
+            Some("a.py"),
+        );
+        let Some(Effect::Panel(json)) = python.effects.first() else {
+            panic!("パネルが出ない: {python:?}");
+        };
+        assert!(json.contains("bracket"), "{json}");
+        let script = run_sample(
+            "sample.lint",
+            command("sample.lint.document"),
+            "let a = ;\n",
+            "",
+            Some("a.js"),
+        );
+        let Some(Effect::Panel(json)) = script.effects.first() else {
+            panic!("パネルが出ない: {script:?}");
+        };
+        assert!(json.contains("syntax"), "{json}");
+        // 問題が無ければ知らせだけ
+        let clean = run_sample(
+            "sample.lint",
+            command("sample.lint.document"),
+            "# 題\n\n```json\n{\"a\": 1}\n```\n",
+            "",
+            None,
+        );
+        assert!(
+            matches!(clean.effects.as_slice(), [Effect::Notify(_)]),
+            "{clean:?}"
+        );
+        // 言語の一覧のパネルは読める
+        let languages = run_sample(
+            "sample.lint",
+            command("sample.lint.languages"),
+            "",
+            "",
+            None,
+        );
+        assert!(matches!(languages.effects.first(), Some(Effect::Panel(_))));
+    }
+
+    /// 配色づくりの見本: コントラスト比・色見本のブロック
+    #[test]
+    fn the_color_tools_sample_works() {
+        if !samples_present() {
+            return;
+        }
+        let contrast = run_sample(
+            "sample.color-tools",
+            command("sample.color-tools.contrast"),
+            "",
+            "#000000 と #ffffff",
+            None,
+        );
+        assert_eq!(
+            contrast.effects,
+            vec![Effect::Notify(
+                "#000000 と #ffffff: 21.00 : 1（AAA）".to_owned()
+            )]
+        );
+        let list = run_sample(
+            "sample.color-tools",
+            command("sample.color-tools.list"),
+            "#fff と #ffffff と #0969da",
+            "",
+            None,
+        );
+        let Some(Effect::Panel(json)) = list.effects.first() else {
+            panic!("パネルが出ない: {list:?}");
+        };
+        assert!(json.contains("2 色"), "#fff と #ffffff は同じ色: {json}");
+        let swatch = run_sample(
+            "sample.color-tools",
+            plugin_script::Work::Render {
+                language: "colors".to_owned(),
+                code: "#0969da 強調色\n#fff\nこれは読まない".to_owned(),
+            },
+            "",
+            "",
+            None,
+        );
+        let svg = swatch.value.unwrap_or_else(|| panic!("{:?}", swatch.error));
+        assert!(svg.contains("強調色") && svg.contains("#ffffff"));
+        mdview_core::embed::diagram::rasterize(&svg).expect("画素にできる SVG");
     }
 
     /// JavaScript の見本の操作とグラフが、組み込みの処理系で動く
     #[test]
     fn the_javascript_sample_runs() {
+        if !samples_present() {
+            return;
+        }
         let catalog = def::load_dir(&samples());
         let plugin = catalog
             .plugins
@@ -1284,8 +1882,10 @@ mod tests {
         .unwrap();
         std::fs::write(
             folder.join("main.js"),
-            r#"mdview.preview.registerCodeBlock("abc", (code) =>
+            plugin_script::for_this_app(
+                r#"mdview.preview.registerCodeBlock("abc", (code) =>
                 `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><text>${code}</text></svg>`);"#,
+            ),
         )
         .unwrap();
         let mut plugins = Plugins::from_catalog(def::load_dir(&root), None);
@@ -1441,5 +2041,196 @@ mod tests {
         let own = app.settings.snippets.len();
         assert_eq!(app.snippet_at(own).map(|s| s.prefix.as_str()), Some("note"));
         assert_eq!(app.all_snippets().count(), own + 1);
+    }
+
+    /// 「あいうえおかきくけこさしすせそ」の「かきくけこ」を選んだ文書（選択は 15..30 バイト）
+    fn select_kakikukeko(app: &mut App) {
+        app.replace_document(
+            "あいうえおかきくけこさしすせそ".to_owned(),
+            super::super::file::DocumentMeta::untitled(),
+        );
+        app.move_caret_to_byte(30);
+        app.editor.anchor = Some(15);
+        assert_eq!(app.selected(), Some(15..30));
+    }
+
+    const ENCODED: &str = "%E3%81%8B%E3%81%8D%E3%81%8F%E3%81%91%E3%81%93";
+
+    /// 変換した後の文書と、**変換した所だけが選ばれたまま**か
+    fn assert_encoded_and_selected(app: &App) {
+        assert_eq!(
+            app.document.text().to_string(),
+            format!("あいうえお{ENCODED}さしすせそ")
+        );
+        let range = app.selected().expect("選んだまま");
+        assert_eq!(range, 15..15 + ENCODED.len());
+        assert_eq!(
+            app.document.text().byte_slice(range).to_string(),
+            ENCODED,
+            "エンコードした所だけを選んでいる"
+        );
+    }
+
+    /// 右クリックのメニューの項目から、名前で押すものを探す。**押せる下の階層の見出し（「選んだ範囲を変換 ▸」など）は
+    /// 開いて中も探す**（画面で見出しを押して横の欄を開くのと同じ）
+    fn context_message(app: &App, label: &str) -> Message {
+        let context = app.menu_context();
+        let mut items = Vec::new();
+        for item in crate::app::menu::items(crate::app::menu::Menu::EditorContext, context) {
+            if let Item::Fold {
+                message: Message::ToggleSubmenu(which),
+                enabled: true,
+                ..
+            } = &item
+            {
+                items.extend(crate::app::menu::submenu_items(*which, context));
+            }
+            items.push(item);
+        }
+        items
+            .into_iter()
+            .find_map(|item| match item {
+                Item::Action {
+                    label: found,
+                    message,
+                    enabled: true,
+                    ..
+                } if found == label => Some(message),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("右クリックのメニューに押せる「{label}」が無い"))
+    }
+
+    /// 組み込み: 右クリック › 選んだ範囲を変換 › URL エンコード。置き換えた所が選ばれたまま
+    #[test]
+    fn builtin_url_encoding_from_the_context_menu_keeps_the_selection() {
+        let mut app = App::new().0;
+        app.settings = crate::io::settings::Settings::default();
+        select_kakikukeko(&mut app);
+        let message = context_message(&app, "URL エンコード");
+        assert!(matches!(message, Message::Transform(_)));
+        let _ = app.update(message);
+        assert_encoded_and_selected(&app);
+        // 選んだままなので、続けてデコードすると元に戻り、戻した所が選ばれる
+        let decode = context_message(&app, "URL デコード");
+        let _ = app.update(decode);
+        assert_eq!(
+            app.document.text().to_string(),
+            "あいうえおかきくけこさしすせそ"
+        );
+        assert_eq!(app.selected(), Some(15..30));
+        // 読めない Base64 は文書を変えずに理由を知らせる（選んだまま）
+        let _ = app.update(Message::Transform(
+            crate::edit::transform::Transform::Base64Decode,
+        ));
+        assert_eq!(
+            app.document.text().to_string(),
+            "あいうえおかきくけこさしすせそ"
+        );
+        assert_eq!(app.selected(), Some(15..30));
+        assert!(app.notice.is_some());
+    }
+
+    /// プラグイン: 右クリックに足した「URL エンコードする」（text-tools）。置き換えた所が選ばれたまま
+    #[test]
+    fn plugin_url_encoding_from_the_context_menu_keeps_the_selection() {
+        if !samples_present() {
+            return;
+        }
+        let mut app = App::new().0;
+        app.settings = crate::io::settings::Settings::default();
+        let catalog = def::load_dir_switched(&samples(), &all_sample_switches());
+        app.plugins = Plugins::from_catalog(catalog, None);
+        let plugin = app
+            .plugins
+            .catalog
+            .plugins
+            .iter()
+            .find(|p| p.manifest.id == "sample.text-tools")
+            .unwrap();
+        let key = read_script(plugin).unwrap().key;
+        app.settings.plugins_trusted.push(key);
+
+        // 選んでいなければ、選んだときだけの項目は押せない
+        app.replace_document(
+            "abc".to_owned(),
+            super::super::file::DocumentMeta::untitled(),
+        );
+        let context = app.menu_context();
+        let disabled = crate::app::menu::items(crate::app::menu::Menu::EditorContext, context)
+            .into_iter()
+            .any(|item| matches!(item, Item::Action { label, enabled: false, .. } if label == "URL エンコードする"));
+        assert!(disabled, "選んでいないので押せない");
+
+        select_kakikukeko(&mut app);
+        let Message::Plugin(PluginMessage::Run(index)) =
+            context_message(&app, "URL エンコードする")
+        else {
+            panic!("プラグインの操作ではない");
+        };
+        assert_eq!(
+            app.plugins.catalog.commands[index].id,
+            "sample.text-tools.url-encode"
+        );
+        // スクリプトは組み込みの処理系で本当に動かし、その結果を画面の側で当てる
+        let outcome = run_sample(
+            "sample.text-tools",
+            command("sample.text-tools.url-encode"),
+            "あいうえおかきくけこさしすせそ",
+            "かきくけこ",
+            None,
+        );
+        assert_eq!(
+            outcome.effects,
+            vec![Effect::ReplaceSelection(ENCODED.to_owned())]
+        );
+        let stamp = app.plugin_stamp();
+        app.script_finished(index, stamp, &outcome);
+        assert_encoded_and_selected(&app);
+        // 1 回の取り消しで元に戻る
+        let _ = app.update(Message::Undo);
+        assert_eq!(
+            app.document.text().to_string(),
+            "あいうえおかきくけこさしすせそ"
+        );
+    }
+
+    /// insert は選択を残さない（打ったのと同じ）。replaceSelection は残す
+    #[test]
+    fn insert_does_not_keep_the_selection() {
+        let mut app = App::new().0;
+        app.settings = crate::io::settings::Settings::default();
+        select_kakikukeko(&mut app);
+        app.replace_selection(ENCODED);
+        assert_eq!(app.selected(), None);
+        assert_eq!(app.caret_byte(), 15 + ENCODED.len());
+    }
+
+    /// プレビューの右クリックにも足せる（lint の「文書を検査する」）
+    #[test]
+    fn plugins_can_extend_the_preview_context_menu() {
+        if !samples_present() {
+            return;
+        }
+        let mut app = App::new().0;
+        app.settings = crate::io::settings::Settings::default();
+        app.plugins = Plugins::from_catalog(
+            def::load_dir_switched(&samples(), &all_sample_switches()),
+            None,
+        );
+        let context = app.menu_context();
+        let labels: Vec<String> =
+            crate::app::menu::items(crate::app::menu::Menu::PreviewContext, context)
+                .into_iter()
+                .filter_map(|item| match item {
+                    Item::Action { label, .. } => Some(label),
+                    _ => None,
+                })
+                .collect();
+        assert!(labels.iter().any(|l| l == "文書を検査する"), "{labels:?}");
+        assert!(
+            !labels.iter().any(|l| l == "URL エンコードする"),
+            "編集画面のものは出さない"
+        );
     }
 }

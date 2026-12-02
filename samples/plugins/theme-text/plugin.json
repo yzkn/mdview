@@ -1,0 +1,138 @@
+{
+  "id": "sample.theme-text",
+  "name": "見本（文字の配色）",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "description": "画面の地と部品は元の配色のまま、編集画面の記法とプレビューの文字の色だけを変える配色の見本",
+  "enabledByDefault": false,
+  "contributes": {
+    "themes": [
+      {
+        "name": "文字色・落ち着き（明るい地）",
+        "base": "light",
+        "colors": {
+          "editor.heading": "#2c4f7c",
+          "editor.emphasis": "#7a4a00",
+          "editor.code": "#3d6b40",
+          "editor.link": "#1f5fa0",
+          "editor.quote": "#5f6670",
+          "editor.marker": "#8a8f98",
+          "preview.heading": "#2c4f7c",
+          "preview.link": "#1f5fa0",
+          "preview.emphasis": "#7a4a00",
+          "preview.keyword": "#6f3d8f",
+          "preview.string": "#3d6b40",
+          "preview.comment": "#6f7680",
+          "preview.number": "#9a4b16",
+          "preview.type": "#2f6670",
+          "preview.function": "#2c4f7c"
+        }
+      },
+      {
+        "name": "文字色・鮮やか（明るい地）",
+        "base": "light",
+        "colors": {
+          "editor.heading": "#c2185b",
+          "editor.emphasis": "#bf3a0e",
+          "editor.code": "#00796b",
+          "editor.link": "#1565c0",
+          "editor.quote": "#6a1b9a",
+          "editor.marker": "#ef6c00",
+          "preview.heading": "#ad1457",
+          "preview.link": "#1565c0",
+          "preview.emphasis": "#bf360c",
+          "preview.keyword": "#7b1fa2",
+          "preview.string": "#2e7d32",
+          "preview.comment": "#757575",
+          "preview.number": "#c62828",
+          "preview.type": "#00695c",
+          "preview.function": "#1565c0"
+        }
+      },
+      {
+        "name": "文字色・落ち着き（暗い地）",
+        "base": "dark",
+        "colors": {
+          "editor.heading": "#9cbbe0",
+          "editor.emphasis": "#e0c08a",
+          "editor.code": "#a8c8a0",
+          "editor.link": "#8ab4e8",
+          "editor.quote": "#a0a6ae",
+          "editor.marker": "#8a9099",
+          "preview.heading": "#a6c4e8",
+          "preview.link": "#8ab4e8",
+          "preview.emphasis": "#e0c08a",
+          "preview.keyword": "#c8a8e0",
+          "preview.string": "#a8c8a0",
+          "preview.comment": "#959ba3",
+          "preview.number": "#e0b090",
+          "preview.type": "#9ed0d0",
+          "preview.function": "#a6c4e8"
+        }
+      },
+      {
+        "name": "文字色・鮮やか（暗い地）",
+        "base": "dark",
+        "colors": {
+          "editor.heading": "#ff79c6",
+          "editor.emphasis": "#ffb86c",
+          "editor.code": "#50fa7b",
+          "editor.link": "#8be9fd",
+          "editor.quote": "#bd93f9",
+          "editor.marker": "#f1fa8c",
+          "preview.heading": "#ff79c6",
+          "preview.link": "#8be9fd",
+          "preview.emphasis": "#ffb86c",
+          "preview.keyword": "#ff79c6",
+          "preview.string": "#f1fa8c",
+          "preview.comment": "#a0a8c8",
+          "preview.number": "#bd93f9",
+          "preview.type": "#8be9fd",
+          "preview.function": "#50fa7b"
+        }
+      },
+      {
+        "name": "文字色・色の見分けに配慮（明るい地）",
+        "base": "light",
+        "colors": {
+          "editor.heading": "#005a9c",
+          "editor.emphasis": "#a34400",
+          "editor.code": "#006b4f",
+          "editor.link": "#005a9c",
+          "editor.quote": "#5c5c5c",
+          "editor.marker": "#8a6d00",
+          "preview.heading": "#005a9c",
+          "preview.link": "#005a9c",
+          "preview.emphasis": "#a34400",
+          "preview.keyword": "#a34400",
+          "preview.string": "#006b4f",
+          "preview.comment": "#616161",
+          "preview.number": "#9c3f7a",
+          "preview.type": "#005a9c",
+          "preview.function": "#6b5600"
+        }
+      },
+      {
+        "name": "文字色・色の見分けに配慮（暗い地）",
+        "base": "dark",
+        "colors": {
+          "editor.heading": "#56b4e9",
+          "editor.emphasis": "#e69f00",
+          "editor.code": "#2fc495",
+          "editor.link": "#56b4e9",
+          "editor.quote": "#b0b0b0",
+          "editor.marker": "#f0e442",
+          "preview.heading": "#56b4e9",
+          "preview.link": "#56b4e9",
+          "preview.emphasis": "#e69f00",
+          "preview.keyword": "#e69f00",
+          "preview.string": "#2fc495",
+          "preview.comment": "#a8a8a8",
+          "preview.number": "#e08fc0",
+          "preview.type": "#56b4e9",
+          "preview.function": "#f0e442"
+        }
+      }
+    ]
+  }
+}

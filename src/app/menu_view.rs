@@ -65,6 +65,31 @@ fn selectable(item: &Item) -> bool {
     )
 }
 
+/// 欄 1 つの高さ（行の高さと間の和に、内側の余白）
+fn panel_height(items: &[Item]) -> f32 {
+    let rows: f32 = items.iter().map(height_of).sum();
+    rows + SPACING * items.len().saturating_sub(1) as f32 + PAD * 2.0
+}
+
+/// 右クリックのメニューの左上。押した所から右下へ開き、**窓からはみ出すなら左・上へ開く**。
+/// それでも入らなければ窓の端に付ける
+fn context_origin(at: iced::Point, panel: iced::Size, window: iced::Size) -> (f32, f32) {
+    const EDGE: f32 = 4.0;
+    let place = |at: f32, size: f32, room: f32| {
+        if at + size <= room - EDGE {
+            at
+        } else if at - size >= 0.0 {
+            at - size
+        } else {
+            (room - EDGE - size).max(0.0)
+        }
+    };
+    (
+        place(at.x, panel.width, window.width),
+        place(at.y, panel.height, window.height),
+    )
+}
+
 /// 下の階層の中身は字下げしない（いままでの折りたたみの中身は字下げの印を持つ）
 fn unindent(items: Vec<Item>) -> Vec<Item> {
     items
@@ -154,11 +179,20 @@ impl App {
         let main = self.menu_main(open);
         let sub = self.menu_sub(&main);
         let main_width = menu_width::panel(&main);
-        let main_left = 6.0 + menu_width::heading_left(index);
+        // **右クリックのメニューは押した所に出す。** 窓の右端・下端にかかるなら内側へ寄せる
+        let (main_left, main_top) = if open.is_context() {
+            context_origin(
+                self.context_at,
+                iced::Size::new(main_width, panel_height(&main)),
+                iced::Size::new(self.window_width, self.window_height),
+            )
+        } else {
+            (6.0 + menu_width::heading_left(index), MENU_BAR_HEIGHT)
+        };
         let main_panel = self.menu_panel(main, false, main_width);
         let Some((at, items)) = sub else {
             return column![
-                iced::widget::Space::new().height(Length::Fixed(MENU_BAR_HEIGHT)),
+                iced::widget::Space::new().height(Length::Fixed(main_top)),
                 row![
                     iced::widget::Space::new().width(Length::Fixed(main_left)),
                     main_panel
@@ -193,7 +227,7 @@ impl App {
             ]
         };
         column![
-            iced::widget::Space::new().height(Length::Fixed(MENU_BAR_HEIGHT)),
+            iced::widget::Space::new().height(Length::Fixed(main_top)),
             bar
         ]
         .into()
@@ -357,8 +391,11 @@ impl App {
         Task::none()
     }
 
-    /// 隣のメニューへ（`forward` なら右）
+    /// 隣のメニューへ（`forward` なら右）。**右クリックのメニューには隣が無い**ので動かない
     fn switch_menu(&mut self, from: Menu, forward: bool) {
+        if from.is_context() {
+            return;
+        }
         let all = Menu::ALL;
         let at = all.iter().position(|heading| *heading == from).unwrap_or(0);
         let next = if forward {
@@ -479,6 +516,95 @@ mod tests {
         assert_eq!(app.open_menu, Some(Menu::Edit));
         let _ = app.update(Message::MenuKey(MenuKey::Left));
         assert_eq!(app.open_menu, Some(Menu::File));
+    }
+
+    /// 右クリックのメニューは押した所から開き、窓からはみ出すなら左・上へ開く
+    #[test]
+    fn the_context_menu_stays_inside_the_window() {
+        let window = iced::Size::new(1000.0, 700.0);
+        let panel = iced::Size::new(240.0, 300.0);
+        assert_eq!(
+            context_origin(iced::Point::new(100.0, 50.0), panel, window),
+            (100.0, 50.0)
+        );
+        // 右下の隅で押した
+        assert_eq!(
+            context_origin(iced::Point::new(900.0, 600.0), panel, window),
+            (660.0, 300.0)
+        );
+        // どちらへ開いても入らない（窓が低い）。下の端に付ける
+        let low = iced::Size::new(1000.0, 320.0);
+        assert_eq!(
+            context_origin(iced::Point::new(100.0, 200.0), panel, low),
+            (100.0, 16.0)
+        );
+    }
+
+    /// 右クリックで開き、↑↓・Enter で押せる。←→ でメニューバーのほうへ移らない。外を押したら閉じる
+    #[test]
+    fn the_context_menu_opens_where_pressed() {
+        let mut app = app();
+        let at = iced::Point::new(120.0, 240.0);
+        let _ = app.update(Message::OpenContextMenu {
+            menu: Menu::EditorContext,
+            at,
+        });
+        assert_eq!(app.open_menu, Some(Menu::EditorContext));
+        assert_eq!(app.context_at, at);
+        let _ = app.update(Message::MenuKey(MenuKey::Right));
+        let _ = app.update(Message::MenuKey(MenuKey::Left));
+        assert_eq!(app.open_menu, Some(Menu::EditorContext), "隣へ移った");
+        // 「すべて選択」まで下へ動いて押す
+        let main = app.menu_main(Menu::EditorContext);
+        let target = main
+            .iter()
+            .position(|item| matches!(item, Item::Action { label, .. } if label == "すべて選択"))
+            .expect("すべて選択が無い");
+        app.menu_cursor = Some(MenuCursor {
+            sub: false,
+            index: target,
+        });
+        let _ = app.update(Message::MenuKey(MenuKey::Enter));
+        assert_eq!(app.open_menu, None, "押したのに閉じない");
+        // 外を押したら閉じる。メニューバーのメニューはこれでは閉じない
+        let _ = app.update(Message::OpenContextMenu {
+            menu: Menu::PreviewContext,
+            at,
+        });
+        let _ = app.update(Message::DismissContextMenu);
+        assert_eq!(app.open_menu, None);
+        let _ = app.update(Message::OpenMenu(Menu::File));
+        let _ = app.update(Message::DismissContextMenu);
+        assert_eq!(app.open_menu, Some(Menu::File));
+    }
+
+    /// 編集画面で右クリック: 選んだ範囲の外ならキャレットを動かし、中なら選んだままにする
+    #[test]
+    fn a_right_click_keeps_the_selection_it_lands_in() {
+        use crate::render::Action;
+        let mut app = app();
+        app.document = crate::document::Document::from_text("hello world\nsecond\n".to_owned());
+        let at = iced::Point::new(10.0, 10.0);
+        // 「hello」を選ぶ
+        let _ = app.update(Message::Editor(Action::SelectWord { line: 0, column: 1 }));
+        let selected = app.selected();
+        assert_eq!(selected, Some(0..5));
+        let _ = app.update(Message::Editor(Action::ContextMenu {
+            line: 0,
+            column: 3,
+            at,
+        }));
+        assert_eq!(app.selected(), selected, "範囲の中で選択が解けた");
+        assert_eq!(app.open_menu, Some(Menu::EditorContext));
+        // 範囲の外。キャレットはそこへ、選択は解く
+        let _ = app.update(Message::Editor(Action::ContextMenu {
+            line: 1,
+            column: 2,
+            at,
+        }));
+        assert_eq!(app.selected(), None);
+        assert_eq!((app.editor.cursor_line, app.editor.cursor_column), (1, 2));
+        assert_eq!(app.open_menu, Some(Menu::EditorContext));
     }
 
     /// 乗ってもすぐには開かず、待つと開く。下の階層に入れたら切り替えない

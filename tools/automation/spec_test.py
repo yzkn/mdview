@@ -1632,7 +1632,7 @@ def direct_editor_keys_are_not_rebindable(ctx):
     recent |= {name for name in menu_names if name.endswith(".md")}
     app.key("Ctrl+,")
     app.invoke("settings.page.keys")
-    rows = {e["name"]: e["value"] for e in app.elements() if re.fullmatch(r"settings\.key\.[a-z_]+", e["id"])}
+    rows = {e["name"]: e["value"] for e in app.elements() if re.fullmatch(r"settings\.key\.[a-z0-9_]+", e["id"])}
 
     def plain(name):
         return re.sub(r"（いま [0-9]+%）$", "", name).rstrip("…").strip()
@@ -2311,7 +2311,7 @@ def default_key_table(ctx):
         element = app.element(f"settings.key.{command}")
         assert element, f"{command} が無い"
         assert element["value"] == expected, (command, element["value"], expected)
-    clashes = [e["id"] for e in app.elements() if re.fullmatch(r"settings\.key\.[a-z_]+", e["id"]) and e.get("checked")]
+    clashes = [e["id"] for e in app.elements() if re.fullmatch(r"settings\.key\.[a-z0-9_]+", e["id"]) and e.get("checked")]
     assert not clashes, f"既定で重なっている: {clashes}"
 
 

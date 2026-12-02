@@ -19,6 +19,26 @@ pub enum Transform {
     TabsToSpaces,
     /// 行頭の空白をタブへ
     SpacesToTabs,
+    /// 半角カナを全角カナへ（濁点・半濁点は前の字と合わせる。v3.3.0）
+    HalfKanaToFull,
+    /// 行を昇順に並べ替える（数は数として比べる自然順）
+    SortAscending,
+    /// 行を降順に並べ替える（自然順）
+    SortDescending,
+    /// 重複した行を消す（最初のものを残す）
+    UniqueLines,
+    /// URL エンコード（UTF-8 のバイトを `%XX` に。JavaScript の encodeURIComponent と同じ字を残す）
+    UrlEncode,
+    /// URL エンコードを戻す
+    UrlDecode,
+    /// Base64 エンコード（UTF-8）
+    Base64Encode,
+    /// Base64 デコード（UTF-8 として読む）
+    Base64Decode,
+    /// HTML の特殊文字（`& < > " '`）を文字参照にする
+    HtmlEscape,
+    /// 文字参照（`&amp;`・`&#x41;`・`&#65;` など）を字に戻す
+    HtmlUnescape,
 }
 
 impl Transform {
@@ -32,23 +52,82 @@ impl Transform {
             Transform::Katakana => "カタカナへ",
             Transform::TabsToSpaces => "タブを空白へ",
             Transform::SpacesToTabs => "行頭の空白をタブへ",
+            Transform::HalfKanaToFull => "半角カナを全角へ",
+            Transform::SortAscending => "行を昇順に並べ替え",
+            Transform::SortDescending => "行を降順に並べ替え",
+            Transform::UniqueLines => "重複した行を消す",
+            Transform::UrlEncode => "URL エンコード",
+            Transform::UrlDecode => "URL デコード",
+            Transform::Base64Encode => "Base64 エンコード",
+            Transform::Base64Decode => "Base64 デコード",
+            Transform::HtmlEscape => "HTML エスケープ",
+            Transform::HtmlUnescape => "HTML エスケープを戻す",
+        }
+    }
+
+    /// 行ごとの変換か（**選んだ範囲を行の頭から行の終わりまで広げて掛ける**）
+    pub fn is_line_wise(self) -> bool {
+        matches!(
+            self,
+            Transform::SpacesToTabs
+                | Transform::SortAscending
+                | Transform::SortDescending
+                | Transform::UniqueLines
+        )
+    }
+
+    /// メニューで区切り線を挟むまとまり（文字の種類・空白・行・符号化）
+    pub fn group(self) -> u8 {
+        match self {
+            Transform::Upper
+            | Transform::Lower
+            | Transform::HalfWidth
+            | Transform::FullWidth
+            | Transform::HalfKanaToFull
+            | Transform::Hiragana
+            | Transform::Katakana => 0,
+            Transform::TabsToSpaces | Transform::SpacesToTabs => 1,
+            Transform::SortAscending | Transform::SortDescending | Transform::UniqueLines => 2,
+            Transform::UrlEncode
+            | Transform::UrlDecode
+            | Transform::Base64Encode
+            | Transform::Base64Decode
+            | Transform::HtmlEscape
+            | Transform::HtmlUnescape => 3,
         }
     }
 
     /// 画面に出す並び。
-    pub const ALL: [Transform; 8] = [
+    pub const ALL: [Transform; 18] = [
         Transform::Upper,
         Transform::Lower,
         Transform::HalfWidth,
         Transform::FullWidth,
+        Transform::HalfKanaToFull,
         Transform::Hiragana,
         Transform::Katakana,
         Transform::TabsToSpaces,
         Transform::SpacesToTabs,
+        Transform::SortAscending,
+        Transform::SortDescending,
+        Transform::UniqueLines,
+        Transform::UrlEncode,
+        Transform::UrlDecode,
+        Transform::Base64Encode,
+        Transform::Base64Decode,
+        Transform::HtmlEscape,
+        Transform::HtmlUnescape,
     ];
 
+    /// 変換する。**読めない入力（壊れた Base64 など）は元のまま**返す（理由が要るなら `try_apply`）
     pub fn apply(self, text: &str, tab_width: usize) -> String {
-        match self {
+        self.try_apply(text, tab_width)
+            .unwrap_or_else(|_| text.to_owned())
+    }
+
+    /// 変換する。読めない入力なら理由（画面に出す言葉）
+    pub fn try_apply(self, text: &str, tab_width: usize) -> Result<String, &'static str> {
+        Ok(match self {
             Transform::Upper => text.to_uppercase(),
             Transform::Lower => text.to_lowercase(),
             Transform::HalfWidth => to_half_width(text),
@@ -57,8 +136,276 @@ impl Transform {
             Transform::Katakana => to_katakana(text),
             Transform::TabsToSpaces => tabs_to_spaces(text, tab_width),
             Transform::SpacesToTabs => spaces_to_tabs(text, tab_width),
+            Transform::HalfKanaToFull => half_kana_to_full(text),
+            Transform::SortAscending => sort_lines(text, false),
+            Transform::SortDescending => sort_lines(text, true),
+            Transform::UniqueLines => unique_lines(text),
+            Transform::UrlEncode => url_encode(text),
+            Transform::UrlDecode => url_decode(text)?,
+            Transform::Base64Encode => crate::export::html::base64(text.as_bytes()),
+            Transform::Base64Decode => base64_decode(text)?,
+            Transform::HtmlEscape => html_escape(text),
+            Transform::HtmlUnescape => html_unescape(text),
+        })
+    }
+}
+
+/// 半角カナを全角カナへ。**濁点・半濁点（`ﾞ` `ﾟ`）は前の字と 1 字に合わせる**（`ｶﾞ` → `ガ`）。
+/// 合わせられないものは全角の `゛` `゜` にする
+pub fn half_kana_to_full(text: &str) -> String {
+    const HALF: &str = "｡｢｣､･ｦｧｨｩｪｫｬｭｮｯｰｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ";
+    const FULL: &str = "。「」、・ヲァィゥェォャュョッーアイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワン";
+    let table: Vec<(char, char)> = HALF.chars().zip(FULL.chars()).collect();
+    let mut out: Vec<char> = Vec::with_capacity(text.len());
+    for ch in text.chars() {
+        if let Some((_, full)) = table.iter().find(|(half, _)| *half == ch) {
+            out.push(*full);
+            continue;
+        }
+        let last = out.last().copied();
+        match (ch, last) {
+            ('ﾞ', Some('ウ')) => *out.last_mut().expect("上で見た") = 'ヴ',
+            // カ〜ト・ハ〜ホは、濁音が次の符号位置にある
+            ('ﾞ', Some(prev)) if "カキクケコサシスセソタチツテトハヒフヘホ".contains(prev) =>
+            {
+                *out.last_mut().expect("上で見た") =
+                    char::from_u32(prev as u32 + 1).unwrap_or(prev);
+            }
+            ('ﾟ', Some(prev)) if "ハヒフヘホ".contains(prev) => {
+                *out.last_mut().expect("上で見た") =
+                    char::from_u32(prev as u32 + 2).unwrap_or(prev);
+            }
+            ('ﾞ', _) => out.push('゛'),
+            ('ﾟ', _) => out.push('゜'),
+            _ => out.push(ch),
         }
     }
+    out.into_iter().collect()
+}
+
+/// 行ごとに変える。**最後の改行は残す**（行の終わりまで選んだとき、改行が消えたり増えたりしない）
+fn with_lines(text: &str, change: impl FnOnce(Vec<&str>) -> Vec<&str>) -> String {
+    let (body, trailing) = match text.strip_suffix('\n') {
+        Some(body) => (body, "\n"),
+        None => (text, ""),
+    };
+    let mut out = change(body.split('\n').collect()).join("\n");
+    out.push_str(trailing);
+    out
+}
+
+/// 数を数として比べる（「第2章」が「第10章」より前）。数でない所は字の順
+pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let mut a = a.chars().peekable();
+    let mut b = b.chars().peekable();
+    loop {
+        match (a.peek().copied(), b.peek().copied()) {
+            (None, None) => return Ordering::Equal,
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(x), Some(y)) if x.is_ascii_digit() && y.is_ascii_digit() => {
+                let take = |it: &mut std::iter::Peekable<std::str::Chars<'_>>| {
+                    let mut digits = String::new();
+                    while let Some(c) = it.peek().copied().filter(char::is_ascii_digit) {
+                        digits.push(c);
+                        it.next();
+                    }
+                    digits
+                };
+                let (x, y) = (take(&mut a), take(&mut b));
+                let (tx, ty) = (x.trim_start_matches('0'), y.trim_start_matches('0'));
+                let order = tx
+                    .len()
+                    .cmp(&ty.len())
+                    .then_with(|| tx.cmp(ty))
+                    .then_with(|| x.len().cmp(&y.len()));
+                if order != Ordering::Equal {
+                    return order;
+                }
+            }
+            (Some(x), Some(y)) => {
+                if x != y {
+                    return x.cmp(&y);
+                }
+                a.next();
+                b.next();
+            }
+        }
+    }
+}
+
+/// 行を並べ替える（自然順。同じ行の並びは保つ）
+pub fn sort_lines(text: &str, descending: bool) -> String {
+    with_lines(text, |mut lines| {
+        lines.sort_by(|a, b| {
+            let order = natural_cmp(a, b);
+            if descending {
+                order.reverse()
+            } else {
+                order
+            }
+        });
+        lines
+    })
+}
+
+/// 重複した行を消す（最初に出てきたものを残し、並びは変えない）
+pub fn unique_lines(text: &str) -> String {
+    with_lines(text, |lines| {
+        let mut seen = std::collections::HashSet::new();
+        lines
+            .into_iter()
+            .filter(|line| seen.insert(*line))
+            .collect()
+    })
+}
+
+/// URL エンコード。**英数字と `-_.!~*'()` だけを残し**、ほかは UTF-8 のバイトごとに `%XX`（大文字）にする
+/// （JavaScript の encodeURIComponent と同じ。空白は `%20`）
+pub fn url_encode(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() * 3);
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+/// URL エンコードを戻す。`%XX` をバイトに戻し、UTF-8 として読む。`+` は空白にしない（パスの中では `+` のまま）
+pub fn url_decode(text: &str) -> Result<String, &'static str> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    // 16 進の 1 字（バイトで見る。`%` の後ろが多バイト文字でも、字の途中で切らない）
+    let digit = |byte: u8| (byte as char).to_digit(16);
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(high), Some(low)) = (digit(bytes[i + 1]), digit(bytes[i + 2])) {
+                out.push((high * 16 + low) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8(out).map_err(|_| "URL デコードした結果が UTF-8 の文字になりません")
+}
+
+/// Base64 を UTF-8 の文字に戻す。空白・改行は飛ばし、URL 用の `-` `_` も読む。`=` は省いてよい
+pub fn base64_decode(text: &str) -> Result<String, &'static str> {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut bytes = Vec::with_capacity(text.len() * 3 / 4);
+    let mut buffer = 0u32;
+    let mut bits = 0u32;
+    let mut count = 0usize;
+    let mut padding = false;
+    for ch in text.bytes() {
+        if ch.is_ascii_whitespace() {
+            continue;
+        }
+        if ch == b'=' {
+            padding = true;
+            continue;
+        }
+        if padding {
+            return Err("Base64 の = の後ろに字があります");
+        }
+        let ch = match ch {
+            b'-' => b'+',
+            b'_' => b'/',
+            other => other,
+        };
+        let value = ALPHABET
+            .iter()
+            .position(|&a| a == ch)
+            .ok_or("Base64 に使えない字があります")? as u32;
+        buffer = (buffer << 6) | value;
+        bits += 6;
+        count += 1;
+        if bits >= 8 {
+            bits -= 8;
+            bytes.push((buffer >> bits) as u8);
+            buffer &= (1 << bits) - 1;
+        }
+    }
+    if count % 4 == 1 {
+        return Err("Base64 の長さが合いません");
+    }
+    String::from_utf8(bytes).map_err(|_| "Base64 を戻した結果が UTF-8 の文字になりません")
+}
+
+/// HTML の特殊文字を文字参照にする（`&` は最初に）
+pub fn html_escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+/// 文字参照を字に戻す。数の参照（`&#65;`・`&#x41;`）と、よく使う名前の参照だけ。**知らない名前は元のまま**
+pub fn html_unescape(text: &str) -> String {
+    const NAMED: [(&str, char); 10] = [
+        ("amp", '&'),
+        ("lt", '<'),
+        ("gt", '>'),
+        ("quot", '"'),
+        ("apos", '\''),
+        ("nbsp", '\u{a0}'),
+        ("copy", '©'),
+        ("reg", '®'),
+        ("hellip", '…'),
+        ("yen", '¥'),
+    ];
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find('&') {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let decoded = rest[1..]
+            .find(';')
+            .filter(|end| *end <= 10)
+            .and_then(|end| {
+                let body = &rest[1..1 + end];
+                let ch = if let Some(hex) =
+                    body.strip_prefix("#x").or_else(|| body.strip_prefix("#X"))
+                {
+                    u32::from_str_radix(hex, 16).ok().and_then(char::from_u32)
+                } else if let Some(dec) = body.strip_prefix('#') {
+                    dec.parse::<u32>().ok().and_then(char::from_u32)
+                } else {
+                    NAMED
+                        .iter()
+                        .find(|(name, _)| *name == body)
+                        .map(|(_, ch)| *ch)
+                };
+                ch.map(|ch| (ch, end + 2))
+            });
+        match decoded {
+            Some((ch, length)) => {
+                out.push(ch);
+                rest = &rest[length..];
+            }
+            None => {
+                out.push('&');
+                rest = &rest[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// 全角の英数記号を半角へ。
@@ -318,5 +665,73 @@ mod tests {
             let out = transform.apply(source, 4);
             assert!(!out.is_empty(), "{:?}", transform);
         }
+    }
+
+    /// 足した変換（v3.3.0）: 符号化は往復でき、読めない入力は理由を返す
+    #[test]
+    fn encodings_round_trip() {
+        let text = "かきくけこ";
+        let encoded = Transform::UrlEncode.apply(text, 4);
+        assert_eq!(encoded, "%E3%81%8B%E3%81%8D%E3%81%8F%E3%81%91%E3%81%93");
+        assert_eq!(Transform::UrlDecode.apply(&encoded, 4), text);
+        assert_eq!(url_encode("a b&c/-_.!~*'()"), "a%20b%26c%2F-_.!~*'()");
+        assert_eq!(
+            url_decode("%zz%E3%81%8B%"),
+            Ok("%zzか%".to_owned()),
+            "読めない % はそのまま"
+        );
+        assert!(url_decode("%E3%81").is_err(), "UTF-8 の途中で切れている");
+        for sample in ["", "f", "fo", "foo", "日本語😀", "a\nb"] {
+            let encoded = Transform::Base64Encode.apply(sample, 4);
+            assert_eq!(base64_decode(&encoded).as_deref(), Ok(sample), "{sample}");
+        }
+        assert_eq!(
+            Transform::Base64Encode.apply("日本語😀", 4),
+            "5pel5pys6Kqe8J+YgA=="
+        );
+        assert_eq!(
+            base64_decode("5pel5pys6Kqe8J-YgA").as_deref(),
+            Ok("日本語😀"),
+            "URL 用・= 無し"
+        );
+        assert!(base64_decode("abc$").is_err());
+        assert!(base64_decode("a").is_err());
+        assert!(
+            Transform::Base64Decode.try_apply("//79", 4).is_err(),
+            "UTF-8 でない"
+        );
+        assert_eq!(
+            Transform::Base64Decode.apply("abc$", 4),
+            "abc$",
+            "読めなければ元のまま"
+        );
+        assert_eq!(
+            html_escape("<a href=\"x\">'&'</a>"),
+            "&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;&lt;/a&gt;"
+        );
+        assert_eq!(
+            html_unescape("&lt;&#x41;&#66;&amp;&nbsp;&unknown;&;&"),
+            "<AB&\u{a0}&unknown;&;&"
+        );
+        assert_eq!(html_unescape(&html_escape("<\"'&>")), "<\"'&>");
+    }
+
+    /// 足した変換（v3.3.0）: 半角カナ・行の並べ替え・重複
+    #[test]
+    fn kana_and_lines_are_transformed() {
+        assert_eq!(half_kana_to_full("ｶﾞｷﾞﾊﾟﾋﾟｳﾞｱｰﾝ｡ﾞ"), "ガギパピヴアーン。゛");
+        assert_eq!(
+            sort_lines("第10章\n第2章\n第1章\n", false),
+            "第1章\n第2章\n第10章\n"
+        );
+        assert_eq!(sort_lines("b\na\nc", true), "c\nb\na");
+        assert_eq!(sort_lines("a2\na02\na10", false), "a2\na02\na10");
+        assert_eq!(unique_lines("a\nb\na\nb\nc\n"), "a\nb\nc\n");
+        assert!(Transform::SortAscending.is_line_wise() && !Transform::UrlEncode.is_line_wise());
+        let groups: Vec<u8> = Transform::ALL.iter().map(|t| t.group()).collect();
+        assert!(
+            groups.windows(2).all(|w| w[0] <= w[1]),
+            "まとまりごとに並ぶ: {groups:?}"
+        );
     }
 }

@@ -72,7 +72,8 @@ UIA を使う道具（WinAppDriver・FlaUI・pywinauto など）でできるの�
 |`screenshot`|`path`|画面を PNG で書き出す（描画したものを撮る）|
 |`drop`|`path` か `paths`|窓へファイルを落とす（画像なら文書へ入れ、文書なら開く）。`paths` はまとめて落としたときと同じく、読み込みを待たずに続けて流す|
 |`set_clipboard`|`text` か `image`（PNG のパス）|OS のクリップボードへ置く（貼り付けの試験）|
-|`editor_click`|`line` `column` `ctrl` `gutter` `shift`|本文を押す。`ctrl` でリンクを開き、`gutter` で行番号の欄の開閉の印|
+|`editor_click`|`line` `column` `ctrl` `word` `gutter` `shift`|本文を押す。`ctrl` でリンクを開き（`word` も付けると `Ctrl` + ダブルクリックの 2 回目で語を足す。v3）、`gutter` で行番号の欄の開閉の印|
+|`context_menu`|`target` `x` `y` `line` `column`|右クリックする。`target` は `editor`（既定）か `preview`、`x` `y` は窓の中の位置。編集画面では `line` `column` が押した所（選んだ範囲の外ならキャレットが動く）。WYSIWYG のプレビューでは編集画面のメニューが開く。項目は `menu.editor-context.N` / `menu.preview-context.N`|
 |`window`|—|窓の位置・大きさ・最大化・最前面・倍率を OS に聞く|
 |`quit`|`force`|終わる。`force` なら確認なし（退避も消す）|
 
@@ -88,8 +89,8 @@ UIA を使う道具（WinAppDriver・FlaUI・pywinauto など）でできるの�
 |`title` `path` `dirty`|窓の題名・ファイルのパス・未保存か|
 |`mode`|`edit` / `preview` / `split`|
 |`encoding` `bom` `line_ending`|文字コード・BOM・改行コード|
-|`caret` `selection` `top_line` `line_count` `bytes`|キャレット（0 始まり）・選択（文字も）・先頭行・行数・大きさ|
-|`overlay`|本文を覆っているもの: `settings` `about` `browser` `draft` `confirm` `encoding` `export` `diff`（v2.3.0） `mcp_confirm`（MCP の確認） `plugin_confirm`（プラグインの許可。v3.2.0） `present`（発表） `url_dialog`（URL を開く） `figure`（図の拡大）（v2.4.0）、無ければ空|
+|`caret` `selection` `carets` `top_line` `line_count` `bytes`|キャレット（0 始まり）・選択（文字も）・選択の数（v3 のマルチカーソル。矩形は行の数）・先頭行・行数・大きさ|
+|`overlay`|本文を覆っているもの: `settings` `about` `browser` `draft` `confirm` `encoding` `export` `diff`（v2.3.0） `mcp_confirm`（MCP の確認） `plugin_confirm`（プラグインの許可。v3.2.0） `present`（発表） `url_dialog`（URL を開く） `figure`（図の拡大）（v2.4.0） `merge`（マージ） `folder`（フォルダーの比較）（v2.6.0）、無ければ空|
 |`settings_page` `open_menu`|開いている設定の分類・メニュー|
 |`notice`|知らせの帯の文字|
 |`search`|`open` `query` `matches` `searching`|
@@ -109,7 +110,8 @@ UIA を使う道具（WinAppDriver・FlaUI・pywinauto など）でできるの�
 |`lint`（v2.4.0）|検査の指摘（`rule` と `line`）。Marp の指示の検査（MP001〜MP007）もここで見る|
 |`url` `url_dialog` `recent_urls`（v2.4.0）|URL から開いたならその URL・「URL を開く」の窓（`input` `busy` `error`）・最近開いた URL|
 |`presenting` `completion` `slides`（v2.4.0）|発表中のスライド（`slide`）・打っている所の候補（`items` `selected`）・Marp のスライド（`count` `size` と 1 枚ごとの `theme` `classes` `paginate` `header` `footer` `backgrounds` `notes` など）。無ければ null|
-|`wysiwyg`（v2.5.0）|WYSIWYG のキャレットのあるブロック（`block`）・描いた行（`line`）・その何字目（`index`）・描いた字（`text`）。WYSIWYG でなければ、またはブロックの外なら null。WYSIWYG の間は `key` の左右・後退・削除・改行・Tab・文字を描いた字の道へ流す|
+|`wysiwyg`（v2.5.0）|WYSIWYG のキャレットのあるブロック（`block`）・描いた行（`line`）・その何字目（`index`）・描いた字（`text`）。WYSIWYG でなければ、またはブロックの外なら null。WYSIWYG の間は `key` の左右・後退・削除・改行・Tab・文字を描いた字の道へ流す。表のセルでは行と列（`row` `column`）、図・数式の小窓を開いていれば `figure` が true（v2.5.1。小窓の間の `key` の Escape は小窓を閉じる）|
+|`folder` `merge`（v2.6.0）|フォルダーの比較の一覧（`entries` 行の数・`pending` 照合の残り・`listing` 一覧を作っている間 true）・マージ（`conflicts` 衝突の数・`remaining` まだ決めていない数・`current` いまのかたまり）。開いていなければ null。要素は `browser.choose_folder`（アプリ内の選択でフォルダーを決める）・`folder.row.N`・`folder.close`。v2.7.0 で `folder` に `selected`（印を付けた行の数）と `copy`（まとめて写す。`running` `done` `total` `failures` `create` `overwrite` `extra` `delete_extra`。無ければ null）、要素 `folder.select.N`（印）・`folder.select_all`・`folder.select_different`・`folder.copy_right`・`folder.copy_left`・`folder.copy_start`・`folder.copy_delete`・`folder.copy_cancel` を足した|
 
 ---
 
@@ -121,7 +123,7 @@ UIA を使う道具（WinAppDriver・FlaUI・pywinauto など）でできるの�
 |場所|ID|役割|
 |---|---|---|
 |メニューバー|`menubar.file` `menubar.edit` `menubar.view` `menubar.go` `menubar.plugins`（v3.2.0） `menubar.help`|button（`checked` は開いているか）|
-|開いたメニュー|`menu.<見出し>.<番号>`（上から 0 始まり。区切り線と見出しは数えない）|menuitem / submenu。`value` は併記の打鍵|
+|開いたメニュー|`menu.<見出し>.<番号>`（上から 0 始まり。区切り線と見出しは数えない）。**下の階層の中身は `menu.<見出し>.<上の番号>.<番号>`**（v3。開いていなくても並ぶ。押せば直接動く）|menuitem / submenu（`checked` は開いているか）。`value` は併記の打鍵|
 |ステータスバー|`status`（文字）・`status.encoding`（押すと文字コードのダイアログ）|text / button|
 |本文|`editor` `preview`|document（中身は `text` で取る）|
 |目次|`toc.filter`・`toc.item.<番号>`|textbox / listitem|
@@ -261,6 +263,14 @@ v2.4.0 では、Mica 風の窓の地と背景画像の見た目・発表の全�
 
 v2.5.0 では、WYSIWYG の上で押す・引く（キャレットを置く・選ぶ・☐ を押して入れ切りする）・道具の帯のアイコンとツールチップの見た目は、人が見る。
 
+v2.5.1 では、表のセルや図を押してキャレットを置く・小窓を開くことと、表の道具・小窓の見た目は、人が見る。
+
+v2.6.0 では、OS のダイアログでフォルダーを選ぶこと・一覧の行やマージのボタンをマウスで押すこと・PAC の下でつなぐことと、frontmatter の欄・比べる画面の見た目は、人が見る。
+
+v2.7.0 では、書き出した PPTX を PowerPoint で開くこと・ごみ箱へ入ったことと、macOS・Linux の中継先は、人が見る。PPTX の中身は、書き出したものを python-pptx で読み直して台本で確かめる。
+
+v2.8.0 では、色付け・比べる画面の検索・HTML の表の見た目と押す操作、同梱フォントの無い PC で PPTX を開くこと、Linux の中継先は、人が見る。比べる画面では、検索の要素（`search.*`）が入力のある面に効く。埋め込んだ字体は fontTools で読み直して台本で確かめる。
+
 ---
 
 ## 7. できないこと
@@ -290,3 +300,11 @@ v2.5.0 では、WYSIWYG の上で押す・引く（キャレットを置く・�
 |2026-10-19|v2.3.0: 状態に `focus_mode`、`overlay` に `diff`、設定画面の分類 `snippets` `compare` と自分の配色・スニペットの要素を足した。`Esc` は開いたものを先に閉じ、何も無ければ集中モードを出る|
 |2026-10-21|v2.4.0: `overlay` に `mcp_confirm` `present` `url_dialog` `figure`、状態に `backdrop` `preview_top_block` `figure` `lint` `url` `url_dialog` `recent_urls` `presenting` `completion` `slides`、設定画面の分類 `slides` `mcp` と、コマンドパレット・図の拡大・URL を開く・指示の候補・MCP の確認・プレビューのブロックの要素を足した。`Esc` は MCP の確認・発表・URL を開くを先に閉じる。`MDVIEW_MICA=off`|
 |2026-10-21|v2.5.0: 状態に `wysiwyg` を足し、WYSIWYG の間の `key` を描いた字の道へ流すようにした|
+|2026-10-23|v2.5.1: `wysiwyg` に表のセル（`row` `column`）と図の小窓（`figure`）を足し、小窓の間の Escape で閉じるようにした|
+|2026-10-26|v2.6.0: `overlay` に `merge` `folder`、状態に `folder` `merge`、要素 `browser.choose_folder` `folder.row.N` `folder.close` を足した|
+|2026-10-26|v2.7.0: `folder` に `selected` `copy` と、印・まとめて写すの要素を足した|
+|2026-10-26|v2.8.0: 比べる画面でも検索の要素が効く（入力のある面）。足した要素は無い|
+|2026-10-26|v2.8.1: 窓をまたぐ設定の試験を、明るいテーマを書いた置き場から起こすようにした（`app` は `config_dir` を渡すと `settings` を使わず、OS が暗いと落ちていた）|
+|2026-10-27|v2.9.0: 設定の分類と既定値でない値の一覧に `html_elements` を足した。足した要素は無い|
+|2026-10-29|v3.0.0: 状態に `carets`、`editor_click` に `word` を足した（マルチカーソル）。状態に `truncated`、要素 `large.open_whole` `large.confirm` `large.cancel` を足した（大きすぎるファイル）。要素 `keys.query` `keys.close` `keys.item.N` を足した（打鍵の一覧）。メニューの下の階層の中身を `menu.<見出し>.<上の番号>.<番号>` で常に並べ、メニューを開いている間の矢印・Enter はメニューの中を動き、Esc は 1 段戻る（`close_menu` は閉じるまで押す）|
+|2026-12-02|右クリックのメニュー: 命令 `context_menu` を足した。開いている間の `open_menu` は `editor-context` / `preview-context`|

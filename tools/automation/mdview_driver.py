@@ -239,6 +239,13 @@ class Mdview:
             word=word,
         )
 
+    def context_menu(self, x, y, target="editor", line=0, column=0):
+        """右クリックする（``target`` は ``editor`` か ``preview``。``x``・``y`` は窓の中の位置）。
+
+        編集画面では ``line``・``column`` が押した所（選んだ範囲の外ならキャレットが動く）。
+        開いたメニューの項目は ``menu.editor-context.N`` / ``menu.preview-context.N``。"""
+        return self.request("context_menu", target=target, x=x, y=y, line=line, column=column)
+
     def window(self):
         """窓の位置・大きさ・最大化・最前面・倍率を OS に聞く。"""
         return self.request("window")

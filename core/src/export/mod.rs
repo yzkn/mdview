@@ -20,6 +20,29 @@ mod pptx_slide;
 mod font_embed;
 mod zip;
 
+/// 出力の試験で使う画像の置き場（`img/sample.png` を置いたフォルダ）。**試験の中で作る**
+/// （リポジトリの見本 `samples/` を入れない一式でも、画像を埋め込む試験を流せるように）
+#[cfg(test)]
+pub(crate) fn test_images() -> &'static std::path::Path {
+    static DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        let dir = std::env::temp_dir().join(format!(
+            "{}-export-test-images-{}",
+            crate::APP_NAME,
+            std::process::id()
+        ));
+        std::fs::create_dir_all(dir.join("img")).expect("試験の画像のフォルダを作れる");
+        let mut pixmap = resvg::tiny_skia::Pixmap::new(8, 8).expect("8 × 8 の画素");
+        pixmap.fill(resvg::tiny_skia::Color::from_rgba8(0x4a, 0x7f, 0xd6, 0xff));
+        std::fs::write(
+            dir.join("img").join("sample.png"),
+            pixmap.encode_png().expect("PNG にできる"),
+        )
+        .expect("試験の画像を書ける");
+        dir
+    })
+}
+
 pub use html::export as export_html;
 pub use pdf::export as export_pdf;
 

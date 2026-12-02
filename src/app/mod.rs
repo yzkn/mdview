@@ -357,6 +357,10 @@ pub struct App {
     native_menu: Option<crate::native_menu_mac::NativeMenu>,
     /// 開いているメニュー。**1 つだけ開く**
     open_menu: Option<menu::Menu>,
+    /// 右クリックのメニューを出す所（窓の中の位置。右クリックのメニューを開いている間だけ使う）
+    context_at: iced::Point,
+    /// いまのウィンドウの高さ。右クリックのメニューを窓の下端からはみ出させないために持つ
+    window_height: f32,
     /// About を出しているか
     about_open: bool,
     /// About の「使っているソフトウェア」の絞り込みと、選んだもの（v2.6.0 R-01）
@@ -828,6 +832,8 @@ fn closes_menu(message: &Message) -> bool {
             | Message::MenuTick
             | Message::MenuKey(_)
             | Message::NativeMenuPoll
+            // 右クリックのメニューの外を押した。閉じるのは右クリックのメニューだけ
+            | Message::DismissContextMenu
             // 修飾キーを押しただけでメニューを閉じない
             | Message::ModifiersChanged(_)
             // 割り当て文字は、選んだ側で閉じるかどうかを決める
@@ -1101,6 +1107,9 @@ impl App {
                 #[cfg(target_os = "macos")]
                 native_menu: None,
                 open_menu: None,
+                context_at: iced::Point::ORIGIN,
+                // 窓の既定の高さ（`window.rs` の既定の大きさ）。大きさが届いたら差し替える
+                window_height: 800.0,
                 about_open: false,
                 about_filter: String::new(),
                 about_pick: None,
@@ -1277,7 +1286,8 @@ impl App {
         // **プラグインは裏の糸で読む**（起動を遅らせない。試験では利用者のプラグインを読まない）
         if !cfg!(test) {
             let placement = std::mem::replace(&mut app.1, Task::none());
-            app.1 = Task::batch([placement, plugins::load_later(false)]);
+            let switches = app.0.plugin_switches();
+            app.1 = Task::batch([placement, plugins::load_later(false, switches)]);
         }
         // **裏で読んだ文書を受け取る**（v2.2.2）
         if let Some(receiver) = preload {
@@ -2321,6 +2331,18 @@ impl App {
                 self.reset_menu_cursor();
                 self.about_open = false;
             }
+            // 右クリックのメニュー。**開いていても、押した所で開き直す**（同じ所を押しても閉じない）
+            Message::OpenContextMenu { menu, at } => {
+                self.open_menu = Some(menu);
+                self.context_at = at;
+                self.reset_menu_cursor();
+            }
+            Message::DismissContextMenu => {
+                if self.open_menu.is_some_and(menu::Menu::is_context) {
+                    self.open_menu = None;
+                    self.reset_menu_cursor();
+                }
+            }
             Message::Cut => return self.cut(),
             Message::Copy => return self.copy(),
             Message::Paste => {
@@ -2596,6 +2618,15 @@ impl App {
                 return self.jump_from_preview(block, line)
             }
             Message::Preview(PreviewAction::CopyCode { block }) => return self.copy_code(block),
+            // 右クリック。**WYSIWYG では編集画面のメニュー**（その場で直すので、切り取り・貼り付けが要る）
+            Message::Preview(PreviewAction::ContextMenu(at)) => {
+                let menu = if self.mode == ViewMode::Wysiwyg {
+                    menu::Menu::EditorContext
+                } else {
+                    menu::Menu::PreviewContext
+                };
+                return self.update(Message::OpenContextMenu { menu, at });
+            }
             // `<details>` の見出し（v2.9.0 R-03）
             Message::Preview(PreviewAction::ToggleDetails { block }) => self.toggle_details(block),
             Message::Preview(PreviewAction::OpenFigure { block }) => {
@@ -2817,6 +2848,7 @@ impl App {
             Message::WindowResized(width) => self.window_width = width,
             Message::WindowSized(size) => {
                 self.window_width = size.width;
+                self.window_height = size.height;
                 // **全画面の大きさは覚えない**（v2.3.0 R-13）。次に開くと画面いっぱいの窓になる
                 if !self.focus_mode {
                     self.window_size = Some(size);
@@ -3198,6 +3230,28 @@ impl App {
             return Task::none();
         }
         match action {
+            // 右クリック。**選んだ範囲の外を押したら、そこへキャレットを動かしてから**メニューを出す。
+            // 範囲の中（と、選択が複数のとき）は動かさない。選んだものをそのまま切り取り・コピーできる
+            Action::ContextMenu { line, column, at } => {
+                let byte = self.document.byte_at(line, column);
+                let inside = self.is_multi()
+                    || self
+                        .selected()
+                        .is_some_and(|range| range.start <= byte && byte <= range.end);
+                let moved = if inside {
+                    Task::none()
+                } else {
+                    self.apply(Action::Move {
+                        movement: crate::render::CursorMove::To { line, column },
+                        select: false,
+                    })
+                };
+                let open = self.update(Message::OpenContextMenu {
+                    menu: menu::Menu::EditorContext,
+                    at,
+                });
+                return Task::batch([moved, open]);
+            }
             Action::Move { movement, select } => {
                 // **追加のキャレットがあれば全部を動かす**（v3 R-11）。クリック（行・桁へ飛ぶ）は 1 つに戻す
                 self.editor.rect = None;
@@ -3423,7 +3477,8 @@ impl App {
             }
             PreviewAction::JumpToSource { .. }
             | PreviewAction::OpenFigure { .. }
-            | PreviewAction::CopyCode { .. } => {}
+            | PreviewAction::CopyCode { .. }
+            | PreviewAction::ContextMenu(_) => {}
             PreviewAction::Measured {
                 embed_requests,
                 updates,
@@ -4188,14 +4243,23 @@ impl App {
         let Some(range) = self.selected() else {
             return;
         };
-        // 行頭を見る変換は、行の頭から掛ける
-        let range = match which {
-            crate::edit::transform::Transform::SpacesToTabs => self.line_span(range),
-            _ => range,
+        // 行ごとの変換（行頭の空白・並べ替え・重複）は、行の頭から掛ける
+        let range = if which.is_line_wise() {
+            self.line_span(range)
+        } else {
+            range
         };
         let source = self.document.text().byte_slice(range.clone()).to_string();
-        let replaced = which.apply(&source, self.tab_width());
-        self.replace_range(range, source, replaced);
+        // **読めない入力（壊れた Base64 など）は文書を変えずに理由を知らせる**（選んだままにする）
+        match which.try_apply(&source, self.tab_width()) {
+            Ok(replaced) => self.replace_range(range, source, replaced),
+            Err(reason) => {
+                self.notice = Some(notice::Notice::plain(format!(
+                    "「{}」: {reason}",
+                    which.label()
+                )));
+            }
+        }
     }
 
     /// 字下げを増やす・減らす。
@@ -6339,6 +6403,19 @@ impl App {
 
         // **開いたメニューは本文の上に重ねる。** 押し下げると画面が跳ねる
         match self.open_menu {
+            // 右クリックのメニューは、**外を押したら閉じるだけ**にする（OS のメニューと同じ）。
+            // 窓全体に敷いた受け口が、下の本文より先に押下を受ける
+            Some(open) if open.is_context() => {
+                let catcher = iced::widget::mouse_area(
+                    iced::widget::Space::new()
+                        .width(Length::Fill)
+                        .height(Length::Fill),
+                )
+                .on_press(Message::DismissContextMenu)
+                .on_right_press(Message::DismissContextMenu)
+                .on_middle_press(Message::DismissContextMenu);
+                iced::widget::stack![body, catcher, self.dropdown(open)].into()
+            }
             Some(open) => iced::widget::stack![body, self.dropdown(open)].into(),
             None => body,
         }

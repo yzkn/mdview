@@ -67,8 +67,10 @@ pub struct Snapshot {
 /// スクリプトが頼んだ変更
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
-    /// 選んでいる所を置き換える（選んでいなければキャレットの所に入れる）
+    /// 選んでいる所を置き換え、**置き換えた所を選んだままにする**（選んでいなければキャレットの所に入れる）
     ReplaceSelection(String),
+    /// キャレットの所に入れる（選んでいればそこを置き換える）。**入れた後は選ばない**（打ったのと同じ）
+    Insert(String),
     /// 文書全体を置き換える
     SetText(String),
     /// 知らせに出す
@@ -207,7 +209,7 @@ const PRELUDE: &str = r#"
       getSelection: () => host("getSelection", ""),
       getPath: () => host("getPath", ""),
       replaceSelection: (value) => { host("replaceSelection", text(value)); },
-      insert: (value) => { host("replaceSelection", text(value)); },
+      insert: (value) => { host("insert", text(value)); },
       setText: (value) => { host("setText", text(value)); },
     }),
     ui: Object.freeze({
@@ -323,14 +325,14 @@ fn host_call(_: &JsValue, args: &[JsValue], context: &mut Context) -> JsResult<J
                         .map_or(JsValue::null(), |path| JsValue::from(js_string!(path))),
                 })
             }
-            "replaceSelection" | "setText" => {
+            "replaceSelection" | "insert" | "setText" => {
                 if let Err(message) = need(&call, WRITE) {
                     return refuse(message);
                 }
-                call.effects.push(if op == "setText" {
-                    Effect::SetText(value)
-                } else {
-                    Effect::ReplaceSelection(value)
+                call.effects.push(match op.as_str() {
+                    "setText" => Effect::SetText(value),
+                    "insert" => Effect::Insert(value),
+                    _ => Effect::ReplaceSelection(value),
                 });
                 Ok(JsValue::undefined())
             }
@@ -465,6 +467,12 @@ fn run(contexts: &mut HashMap<String, Context>, job: &Job) -> Outcome {
 }
 
 /// スクリプトと許可の指紋（FNV-1a 64 ビット。中身が変わったかを見分けるためのもの）
+/// 試験のスクリプトに書いた API の入口 `mdview.` を、このアプリの名前に読み替える（別名で組んだ版でも同じ試験を流す）
+#[cfg(test)]
+pub(crate) fn for_this_app(source: &str) -> String {
+    source.replace("mdview.", &format!("{}.", mdview_core::APP_NAME))
+}
+
 pub fn fingerprint(source: &[u8], permissions: &[String]) -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     let mut feed = |bytes: &[u8]| {
@@ -498,6 +506,7 @@ mod tests {
     }
 
     fn submit(source: &str, work: Work, permissions: &[&str], snapshot: Snapshot) -> Outcome {
+        let source = &for_this_app(source);
         let host = Host::start().unwrap();
         let (reply, answer) = oneshot::channel();
         host.submit(Job {
@@ -601,7 +610,7 @@ mod tests {
         "#;
         let out = job(source, "a", &[WRITE], Snapshot::default());
         assert_eq!(out.error, None);
-        assert_eq!(out.effects, vec![Effect::ReplaceSelection("!".to_owned())]);
+        assert_eq!(out.effects, vec![Effect::Insert("!".to_owned())]);
         assert_eq!(
             job(source, "t", &[], Snapshot::default()).error.as_deref(),
             Some("Error: だめ")

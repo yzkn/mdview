@@ -248,6 +248,12 @@ pub enum Action {
     },
     /// 追加のキャレットと矩形を解く（`Esc`。v3 R-11）
     ClearCarets,
+    /// 右クリックした。`line`・`column` は押した所、`at` は窓の中の位置（メニューを出す所）
+    ContextMenu {
+        line: usize,
+        column: usize,
+        at: Point,
+    },
     /// スクロール位置が変わった
     /// ホイールによる縦スクロール。**端数のまま渡す。**
     ///
@@ -2975,6 +2981,20 @@ where
                 let state = tree.state.downcast_mut::<State>();
                 state.dragging = false;
                 state.bar = None;
+            }
+
+            // --- 右クリックでメニューを出す ---
+            // **押した所を知らせるだけ。** キャレットを動かすか（選んだ範囲の外を押したときだけ）はアプリが決める
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) => {
+                let (Some(at), Some(point)) = (cursor.position(), cursor.position_in(bounds))
+                else {
+                    return;
+                };
+                let row = (point.y / self.line_height).floor().max(0.0) as usize;
+                let (line, segment) = self.position_at_row(row);
+                let column = self.column_at_point::<Renderer>(line, segment, point.x);
+                shell.publish((self.on_action)(Action::ContextMenu { line, column, at }));
+                shell.capture_event();
             }
 
             // --- ホイールスクロール（可視行だけ動かす） ---

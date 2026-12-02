@@ -87,6 +87,34 @@ pub struct Manifest {
     pub permissions: Vec<String>,
     #[serde(default)]
     pub contributes: Contributes,
+    /// 置いただけで有効にするか（省略時は有効）。偽なら、メニューで有効にするまで読み込まない。
+    /// 利用者が切り替えたら設定（`plugins_enabled`・`plugins_disabled`）が勝つ
+    #[serde(default = "default_enabled")]
+    pub enabled_by_default: bool,
+}
+
+fn default_enabled() -> bool {
+    true
+}
+
+/// 利用者が切り替えたプラグイン（設定の `plugins_enabled`・`plugins_disabled` の id）
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Switches {
+    pub enabled: Vec<String>,
+    pub disabled: Vec<String>,
+}
+
+impl Switches {
+    /// 有効か。**利用者の切り替えが、定義の既定値（`enabledByDefault`）に勝つ**
+    pub fn is_on(&self, manifest: &Manifest) -> bool {
+        if self.disabled.contains(&manifest.id) {
+            false
+        } else if self.enabled.contains(&manifest.id) {
+            true
+        } else {
+            manifest.enabled_by_default
+        }
+    }
 }
 
 /// 別のプログラムの起こし方
@@ -131,6 +159,54 @@ pub struct Contributes {
     pub snippets: Vec<SnippetDef>,
     #[serde(default)]
     pub code_blocks: Vec<CodeBlockDef>,
+    /// 右クリックのメニューに足す操作（VS Code の `contributes.menus` と同じ形）
+    #[serde(default)]
+    pub menus: MenusDef,
+}
+
+/// 右クリックのメニューに足す操作（メニューの名前ごと）
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+pub struct MenusDef {
+    /// 編集画面の右クリック
+    #[serde(default, rename = "editor/context")]
+    pub editor_context: Vec<MenuItemDef>,
+    /// プレビューの右クリック
+    #[serde(default, rename = "preview/context")]
+    pub preview_context: Vec<MenuItemDef>,
+}
+
+/// 右クリックのメニューの項目 1 つ
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct MenuItemDef {
+    /// 同じプラグインの操作の id
+    pub command: String,
+    /// 押せる条件（`editorHasSelection` だけ。省けばいつでも）
+    #[serde(default)]
+    pub when: Option<String>,
+}
+
+/// 右クリックのメニューの種類
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContextMenu {
+    Editor,
+    Preview,
+}
+
+/// 押せる条件
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum When {
+    Always,
+    /// 編集画面で選んでいるときだけ
+    EditorHasSelection,
+}
+
+/// 読めた右クリックの項目
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContextItem {
+    pub menu: ContextMenu,
+    /// `Catalog::commands` の位置
+    pub command: usize,
+    pub when: When,
 }
 
 /// スクリプトが描くコードブロックの言語 1 つ
@@ -259,6 +335,10 @@ pub struct Catalog {
     pub snippets: Vec<Snippet>,
     pub code_blocks: Vec<CodeBlock>,
     pub problems: Vec<Problem>,
+    /// 右クリックのメニューに足す操作（メニューごとに、読んだ順）
+    pub context_items: Vec<ContextItem>,
+    /// 無効にしてあるので読み込まなかったもの（定義とフォルダ。メニューで有効にできる）
+    pub off: Vec<(Manifest, PathBuf)>,
 }
 
 /// id に使える字か（英数字・`.`・`-`・`_`。1〜100 字）
@@ -272,6 +352,11 @@ pub fn valid_id(id: &str) -> bool {
 
 /// 置き場のプラグインをすべて読む。**置き場が無ければ空**（作りはしない）
 pub fn load_dir(dir: &Path) -> Catalog {
+    load_dir_switched(dir, &Switches::default())
+}
+
+/// 置き場のプラグインを読む。**無効のものは検査せずに `off` へ置く**（スクリプトも読まない）
+pub fn load_dir_switched(dir: &Path, switches: &Switches) -> Catalog {
     let mut catalog = Catalog::default();
     let Ok(entries) = std::fs::read_dir(dir) else {
         return catalog;
@@ -288,7 +373,8 @@ pub fn load_dir(dir: &Path) -> Catalog {
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
         match read_manifest(&folder.join(MANIFEST)) {
-            Ok(Some(manifest)) => catalog.add(manifest, folder),
+            Ok(Some(manifest)) if switches.is_on(&manifest) => catalog.add(manifest, folder),
+            Ok(Some(manifest)) => catalog.off.push((manifest, folder)),
             // 定義の無いフォルダは黙って飛ばす（作りかけ・ほかの物置き）
             Ok(None) => {}
             Err(reason) => catalog.problems.push(Problem { source, reason }),
@@ -445,6 +531,44 @@ impl Catalog {
                 )),
             }
         }
+        let mut context_items = Vec::new();
+        for (menu, name, defs) in [
+            (
+                ContextMenu::Editor,
+                "editor/context",
+                &manifest.contributes.menus.editor_context,
+            ),
+            (
+                ContextMenu::Preview,
+                "preview/context",
+                &manifest.contributes.menus.preview_context,
+            ),
+        ] {
+            for def in defs {
+                let Some(at) = commands.iter().position(|c| c.id == def.command) else {
+                    problems.push(format!(
+                        "メニュー {name} の操作 {} がこのプラグインにありません",
+                        def.command
+                    ));
+                    continue;
+                };
+                let when = match def.when.as_deref().map(str::trim) {
+                    None | Some("") => When::Always,
+                    Some("editorHasSelection") => When::EditorHasSelection,
+                    Some(other) => {
+                        problems.push(format!(
+                            "メニュー {name} の when「{other}」は知らない条件です（使えるのは editorHasSelection）"
+                        ));
+                        continue;
+                    }
+                };
+                context_items.push(ContextItem {
+                    menu,
+                    command: first + at,
+                    when,
+                });
+            }
+        }
         let mut palettes = Vec::new();
         for def in &manifest.contributes.themes {
             if !palette::valid_name(&def.name) {
@@ -531,6 +655,7 @@ impl Catalog {
         }
         self.commands.extend(commands);
         self.bindings.extend(bindings);
+        self.context_items.extend(context_items);
         self.palettes.extend(palettes);
         self.snippets.extend(snippets);
         self.code_blocks.extend(code_blocks);
@@ -611,6 +736,88 @@ mod tests {
         );
         assert_eq!(m.contributes.themes[0].base, "light", "BOM 付きも読める");
         assert!(parse_manifest(b"{").is_err());
+        assert!(m.enabled_by_default, "省けば置いただけで有効");
+    }
+
+    /// 右クリックのメニューの項目が読め、知らない操作・条件は理由付きで捨てる
+    #[test]
+    fn context_menu_items_are_checked() {
+        let mut catalog = Catalog::default();
+        catalog.add(
+            manifest(r#"{"id":"first","name":"F","contributes":{"commands":[{"id":"first.a","title":"A","snippet":"a"}]}}"#),
+            PathBuf::from("first"),
+        );
+        catalog.add(
+            manifest(
+                r#"{"id":"m","name":"M","contributes":{
+                "commands":[{"id":"m.enc","title":"符号化","snippet":"x"},{"id":"m.doc","title":"文書","snippet":"y"}],
+                "menus":{
+                  "editor/context":[{"command":"m.enc","when":"editorHasSelection"},{"command":"m.doc"},
+                                    {"command":"first.a"},{"command":"m.doc","when":"nope"}],
+                  "preview/context":[{"command":"m.doc"}]
+                }
+            }}"#,
+            ),
+            PathBuf::from("m"),
+        );
+        assert_eq!(
+            catalog.context_items,
+            vec![
+                ContextItem {
+                    menu: ContextMenu::Editor,
+                    command: 1,
+                    when: When::EditorHasSelection
+                },
+                ContextItem {
+                    menu: ContextMenu::Editor,
+                    command: 2,
+                    when: When::Always
+                },
+                ContextItem {
+                    menu: ContextMenu::Preview,
+                    command: 2,
+                    when: When::Always
+                },
+            ]
+        );
+        assert_eq!(
+            catalog.problems.len(),
+            2,
+            "ほかのプラグインの操作・知らない条件: {:?}",
+            catalog.problems
+        );
+    }
+
+    /// 既定で無効のものは読み込まずに off へ置き、利用者の切り替えが既定値に勝つ
+    #[test]
+    fn switches_override_the_default() {
+        let dir = temp_dir("switches");
+        for (folder, json) in [
+            ("a", r#"{"id":"p.on","name":"On"}"#),
+            (
+                "b",
+                r#"{"id":"p.off","name":"Off","enabledByDefault":false,"main":"none.js"}"#,
+            ),
+        ] {
+            std::fs::create_dir_all(dir.join(folder)).unwrap();
+            std::fs::write(dir.join(folder).join(MANIFEST), json).unwrap();
+        }
+        let catalog = load_dir(&dir);
+        assert_eq!(catalog.plugins.len(), 1);
+        assert_eq!(catalog.off.len(), 1);
+        assert!(
+            catalog.problems.is_empty(),
+            "無効のものは検査しない（main が無くても問題にしない）"
+        );
+        let switches = Switches {
+            enabled: vec!["p.off".to_owned()],
+            disabled: vec!["p.on".to_owned()],
+        };
+        let catalog = load_dir_switched(&dir, &switches);
+        assert_eq!(catalog.plugins.len(), 1);
+        assert_eq!(catalog.plugins[0].manifest.id, "p.off");
+        assert_eq!(catalog.off[0].0.id, "p.on");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// 操作・打鍵・配色・スニペットが読め、決まりに合わないものは理由付きで捨てる

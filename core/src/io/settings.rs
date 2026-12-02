@@ -662,6 +662,10 @@ pub struct Settings {
     pub command_recent: Vec<String>,
     /// スクリプトを動かしてよいと答えたプラグイン（`<id>@<スクリプトと許可の指紋>`）。**中身が変われば聞き直す**
     pub plugins_trusted: Vec<String>,
+    /// 利用者が有効にしたプラグインの id（定義の既定値 `enabledByDefault` に勝つ）
+    pub plugins_enabled: Vec<String>,
+    /// 利用者が無効にしたプラグインの id（読み込まない）
+    pub plugins_disabled: Vec<String>,
     /// プレビューを押して編集画面の行へ飛ぶか・その押し方（v2.4.0 R-03）
     pub preview_jump: bool,
     /// プレビューと WYSIWYG の頭に frontmatter の欄を出すか（v2.6.0 R-03）
@@ -914,6 +918,8 @@ impl Default for Settings {
             backdrop: super::backdrop::Backdrop::default(),
             command_recent: Vec::new(),
             plugins_trusted: Vec::new(),
+            plugins_enabled: Vec::new(),
+            plugins_disabled: Vec::new(),
             preview_jump: true,
             frontmatter_panel: true,
             preview_jump_click: JumpClick::Double,
@@ -1254,6 +1260,18 @@ impl Settings {
             .filter(|key| quotable(key) && !key.contains('|'))
             .collect();
         out.push_str(&format!("plugins_trusted = \"{}\"\n", trusted.join("|")));
+        // 有効・無効を切り替えたプラグイン（id。id に `|` は無い）
+        for (key, ids) in [
+            ("plugins_enabled", &self.plugins_enabled),
+            ("plugins_disabled", &self.plugins_disabled),
+        ] {
+            let ids: Vec<&str> = ids
+                .iter()
+                .map(String::as_str)
+                .filter(|id| quotable(id) && !id.contains('|'))
+                .collect();
+            out.push_str(&format!("{key} = \"{}\"\n", ids.join("|")));
+        }
         // プレビューから編集の行へ（v2.4.0 R-03）
         out.push_str(&format!(
             "preview_jump = {}\npreview_jump_click = \"{}\"\npreview_follow_caret = {}\nfrontmatter_panel = {}\n",
@@ -1689,6 +1707,19 @@ impl Settings {
                         .map(str::to_owned)
                         .collect();
                 }
+                "plugins_enabled" | "plugins_disabled" => {
+                    let ids = value
+                        .split('|')
+                        .map(str::trim)
+                        .filter(|id| !id.is_empty())
+                        .map(str::to_owned)
+                        .collect();
+                    if key == "plugins_enabled" {
+                        settings.plugins_enabled = ids;
+                    } else {
+                        settings.plugins_disabled = ids;
+                    }
+                }
                 "command_recent" => {
                     settings.command_recent = value
                         .split('|')
@@ -2018,7 +2049,7 @@ mod tests {
             return;
         };
         assert_ne!(current, legacy, "新旧が同じ場所を指している");
-        assert!(current.ends_with("mdview/settings.toml"));
+        assert!(current.ends_with(std::path::Path::new(crate::APP_NAME).join("settings.toml")));
         assert!(legacy.ends_with("markdown-viewer/settings.toml"));
         // 親フォルダだけが違う
         assert_eq!(
@@ -2133,6 +2164,8 @@ mod tests {
                 "ファイル › 新規".to_owned(),
             ],
             plugins_trusted: vec!["example.hello@0123456789abcdef".to_owned()],
+            plugins_enabled: vec!["sample.lint".to_owned()],
+            plugins_disabled: vec!["sample.javascript".to_owned(), "x.y".to_owned()],
             preview_jump: false,
             frontmatter_panel: false,
             preview_jump_click: JumpClick::Alt,
@@ -2569,7 +2602,7 @@ mod tests {
     fn settings_path_is_under_the_os_config_dir() {
         // 環境変数が無い環境もあるので、取れた場合だけ確かめる
         if let Some(path) = settings_path() {
-            assert!(path.ends_with("mdview/settings.toml"));
+            assert!(path.ends_with(std::path::Path::new(crate::APP_NAME).join("settings.toml")));
         }
     }
 

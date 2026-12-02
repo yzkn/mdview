@@ -25,9 +25,12 @@ declare namespace mdview {
     function getSelection(): string;
     /** 開いているファイルの道筋（無題なら null。許可: document.read） */
     function getPath(): string | null;
-    /** 選んでいる所を置き換える（選んでいなければキャレットの所に入れる。許可: document.write） */
+    /**
+     * 選んでいる所を置き換え、置き換えた所を選んだままにする（組み込みの「選んだ範囲を変換」と同じ）。
+     * 選んでいなければキャレットの所に入れる。許可: document.write
+     */
     function replaceSelection(text: string): void;
-    /** replaceSelection と同じ */
+    /** キャレットの所に入れる（選んでいればそこを置き換える）。入れた後は選ばない。許可: document.write */
     function insert(text: string): void;
     /** 文書全体を置き換える（許可: document.write） */
     function setText(text: string): void;

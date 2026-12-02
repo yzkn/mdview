@@ -1075,8 +1075,8 @@ mod tests {
     /// 画像のおかげで出ているのかが分からない
     #[test]
     fn a_local_image_is_embedded() {
-        // **土台のクレートの場所から辿る**（試験をどこから流しても同じ所を指す。v3 R-01）
-        let samples = &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../samples");
+        // 画像（`img/sample.png`）は試験の中で作る
+        let samples = crate::export::test_images();
         let with_image = export(
             &document(
                 "![見本](img/sample.png)

@@ -426,7 +426,7 @@ pub enum Command {
 }
 
 impl Command {
-    pub const ALL: [Command; 125] = [
+    pub const ALL: [Command; 135] = [
         Self::New,
         Self::NewWindow,
         Self::Open,
@@ -540,6 +540,16 @@ impl Command {
         Self::Transform(Transform::Katakana),
         Self::Transform(Transform::TabsToSpaces),
         Self::Transform(Transform::SpacesToTabs),
+        Self::Transform(Transform::HalfKanaToFull),
+        Self::Transform(Transform::SortAscending),
+        Self::Transform(Transform::SortDescending),
+        Self::Transform(Transform::UniqueLines),
+        Self::Transform(Transform::UrlEncode),
+        Self::Transform(Transform::UrlDecode),
+        Self::Transform(Transform::Base64Encode),
+        Self::Transform(Transform::Base64Decode),
+        Self::Transform(Transform::HtmlEscape),
+        Self::Transform(Transform::HtmlUnescape),
         Self::Insert(Stamp::Date),
         Self::Insert(Stamp::Time),
         Self::Insert(Stamp::DateTime),
@@ -660,6 +670,16 @@ impl Command {
                 Transform::Katakana => "transform_katakana",
                 Transform::TabsToSpaces => "transform_tabs_to_spaces",
                 Transform::SpacesToTabs => "transform_spaces_to_tabs",
+                Transform::HalfKanaToFull => "transform_half_kana_to_full",
+                Transform::SortAscending => "transform_sort_ascending",
+                Transform::SortDescending => "transform_sort_descending",
+                Transform::UniqueLines => "transform_unique_lines",
+                Transform::UrlEncode => "transform_url_encode",
+                Transform::UrlDecode => "transform_url_decode",
+                Transform::Base64Encode => "transform_base64_encode",
+                Transform::Base64Decode => "transform_base64_decode",
+                Transform::HtmlEscape => "transform_html_escape",
+                Transform::HtmlUnescape => "transform_html_unescape",
             },
             Self::Insert(stamp) => match stamp {
                 Stamp::Date => "insert_date",

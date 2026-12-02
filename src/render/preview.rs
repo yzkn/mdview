@@ -118,6 +118,8 @@ pub enum PreviewAction {
     },
     /// 発表の画面で次・前へ（v2.4.0 R-07 7c。押下・ホイール）
     PresentStep(i32),
+    /// 右クリックした（窓の中の位置。メニューを出す所）。発表の画面では出さない（前へ戻る）
+    ContextMenu(Point),
     /// WYSIWYG の操作（v2.5.0 R-01 a）
     Wysiwyg(super::WysiwygAction),
     /// WYSIWYG での IME（編集画面と同じ道で当てる）
@@ -1721,6 +1723,16 @@ where
             {
                 shell.publish((self.on_action)(PreviewAction::PresentStep(-1)));
                 shell.capture_event();
+            }
+
+            // 右クリックでメニューを出す。**選んだ文字は解かない**（メニューから写せるように）
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right))
+                if cursor.is_over(bounds) =>
+            {
+                if let Some(at) = cursor.position() {
+                    shell.publish((self.on_action)(PreviewAction::ContextMenu(at)));
+                    shell.capture_event();
+                }
             }
 
             Event::Mouse(mouse::Event::WheelScrolled { delta }) => {

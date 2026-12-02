@@ -323,22 +323,30 @@ mod tests {
     /// **既定の題名は v2.1 までと同じ**
     #[test]
     fn the_default_title_is_unchanged() {
+        // アプリの名前（別名で組んだ版でも同じ試験を流す）
+        let app = mdview_core::APP_NAME;
         let path = PathBuf::from("C:/docs/a.md");
         let mut f = fields(&path);
-        assert_eq!(expand_at(DEFAULT_TITLE, &f, at()), "a.md — mdview");
+        assert_eq!(expand_at(DEFAULT_TITLE, &f, at()), format!("a.md — {app}"));
         f.dirty = true;
-        assert_eq!(expand_at(DEFAULT_TITLE, &f, at()), "a.md * — mdview");
+        assert_eq!(
+            expand_at(DEFAULT_TITLE, &f, at()),
+            format!("a.md * — {app}")
+        );
         f.read_only = true;
         assert_eq!(
             expand_at(DEFAULT_TITLE, &f, at()),
-            "［読み取り専用］ a.md * — mdview"
+            format!("［読み取り専用］ a.md * — {app}")
         );
         let untitled = Fields {
             url: None,
             path: None,
             ..fields(&path)
         };
-        assert_eq!(expand_at(DEFAULT_TITLE, &untitled, at()), "無題 — mdview");
+        assert_eq!(
+            expand_at(DEFAULT_TITLE, &untitled, at()),
+            format!("無題 — {app}")
+        );
     }
 
     /// **既定のステータスバーは v2.1 までと同じ**

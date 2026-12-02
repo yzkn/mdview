@@ -22,6 +22,10 @@ pub enum Menu {
     /// プラグイン（プラグインの操作・置き場を開く・読み込み直す）
     Plugins,
     Help,
+    /// 編集画面の右クリックのメニュー。**メニューバーには並べない**（`ALL` に入れない）
+    EditorContext,
+    /// プレビューの右クリックのメニュー。WYSIWYG では編集画面のほうを出す
+    PreviewContext,
 }
 
 impl Menu {
@@ -46,7 +50,14 @@ impl Menu {
             Menu::Go => 'G',
             Menu::Plugins => 'P',
             Menu::Help => 'H',
+            // 右クリックのメニューは `Alt` で開かない（`ALL` に無いので引かれない）
+            Menu::EditorContext | Menu::PreviewContext => '\0',
         }
+    }
+
+    /// 右クリックのメニューか（押した所に出す。メニューバーの見出しの下には出さない）
+    pub fn is_context(self) -> bool {
+        matches!(self, Menu::EditorContext | Menu::PreviewContext)
     }
 
     pub fn label(self) -> &'static str {
@@ -57,6 +68,8 @@ impl Menu {
             Menu::Go => "移動",
             Menu::Plugins => "プラグイン",
             Menu::Help => "ヘルプ",
+            Menu::EditorContext => "編集画面の右クリック",
+            Menu::PreviewContext => "プレビューの右クリック",
         }
     }
 }
@@ -222,6 +235,106 @@ fn label_of(item: &Item) -> Option<&str> {
         Item::Action { label, .. } => Some(label.as_str()),
         _ => None,
     }
+}
+
+/// 右クリックのメニューに出すもの（拾う元のメニューと、項目の名前。`|` は区切り線）。
+///
+/// **メニューバーの項目から名前で拾う。** 打鍵の併記・押せるか・選んでいる印が
+/// メニューバーと食い違わない。元に無い名前（設定で隠した表など）は飛ばす
+const CONTEXT: [(Menu, &[Menu], &[&str]); 2] = [
+    (
+        Menu::EditorContext,
+        &[Menu::Edit, Menu::Go],
+        &[
+            "取り消し",
+            "やり直し",
+            "|",
+            "切り取り",
+            "コピー",
+            "貼り付け",
+            "すべて選択",
+            "|",
+            "書式",
+            "表",
+            "選んだ範囲を変換",
+            "|",
+            "リンクを開く",
+            "選んだ文字に印を付ける（目 grep）",
+            "検索・置換…",
+        ],
+    ),
+    (
+        Menu::PreviewContext,
+        &[Menu::Edit, Menu::View],
+        &[
+            "コピー",
+            "|",
+            "編集",
+            "プレビュー",
+            "分割",
+            "WYSIWYG",
+            "|",
+            "目次",
+            "拡大",
+            "縮小",
+        ],
+    ),
+];
+
+/// 名前（押せる項目と、下の階層の見出し）
+fn name_of(item: &Item) -> Option<&str> {
+    match item {
+        Item::Action { label, .. } => Some(label.as_str()),
+        Item::Fold { label, .. } => Some(label),
+        _ => None,
+    }
+}
+
+/// 右クリックのメニューの中身
+fn context_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
+    let Some((_, sources, names)) = CONTEXT.iter().find(|entry| entry.0 == menu) else {
+        return Vec::new();
+    };
+    let flat: Vec<Item> = sources
+        .iter()
+        .flat_map(|source| flat_items(*source, context))
+        .collect();
+    let mut out: Vec<Item> = Vec::with_capacity(names.len());
+    for name in names.iter() {
+        if *name == "|" {
+            out.push(Item::Separator);
+            continue;
+        }
+        if let Some(item) = flat.iter().find(|item| name_of(item) == Some(*name)) {
+            out.push(item.clone());
+        }
+    }
+    // **プラグインが足した項目は、組み込みの項目の後ろ**（区切り線を挟む。重なった区切り線は `nest` が 1 つにする）
+    let plugin_menu = if menu == Menu::PreviewContext {
+        mdview_core::plugin::ContextMenu::Preview
+    } else {
+        mdview_core::plugin::ContextMenu::Editor
+    };
+    let added = context.plugins.context_items(
+        context.keymap,
+        plugin_menu,
+        !context.busy && !context.read_only,
+        context.has_selection,
+    );
+    if !added.is_empty() {
+        out.push(Item::Separator);
+        out.extend(added);
+    }
+    // **プレビューのコピーは、プレビューで選んだ文字だけ。** 編集メニューのままだと、分割の表示では
+    // 行ごとのコピー（v3 R-17）で押せてしまい、押すと見ていない編集画面の行が写る
+    if menu == Menu::PreviewContext {
+        for item in &mut out {
+            if name_of(item) == Some("コピー") {
+                *item = item.clone().enabled(context.preview_selection);
+            }
+        }
+    }
+    out
 }
 
 /// 平らな並びを、まとまりごとに下の階層へ入れる（v3 R-05）。続く区切り線・端の区切り線は 1 つにする
@@ -985,6 +1098,9 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
             .plugins
             .menu_items(context.keymap, !context.busy && !context.read_only),
 
+        // 右クリックのメニュー。区切り線の重なりは `nest` が 1 つにする
+        Menu::EditorContext | Menu::PreviewContext => context_items(menu, context),
+
         Menu::Help => vec![
             // 打鍵の一覧（v3 R-16）
             Item::action(
@@ -1043,18 +1159,27 @@ pub(super) fn submenu_items(which: Submenu, context: Context<'_>) -> Vec<Item> {
                     .indented()
             })
             .collect(),
-        Submenu::Transform => crate::edit::transform::Transform::ALL
-            .iter()
-            .map(|which| {
-                Item::action(
-                    which.label(),
-                    context.accel(Command::Transform(*which)),
-                    Message::Transform(*which),
-                )
-                .enabled(context.has_selection)
-                .indented()
-            })
-            .collect(),
+        // まとまり（文字の種類・空白・行・符号化）の間に区切り線を挟む
+        Submenu::Transform => {
+            let mut out = Vec::new();
+            let mut group = None;
+            for which in crate::edit::transform::Transform::ALL {
+                if group.is_some_and(|g| g != which.group()) {
+                    out.push(Item::Separator);
+                }
+                group = Some(which.group());
+                out.push(
+                    Item::action(
+                        which.label(),
+                        context.accel(Command::Transform(which)),
+                        Message::Transform(which),
+                    )
+                    .enabled(context.has_selection)
+                    .indented(),
+                );
+            }
+            out
+        }
         Submenu::LineEnding => crate::io::LineEnding::ALL
             .iter()
             .map(|ending| {
@@ -1368,7 +1493,11 @@ mod tests {
     /// 押しても何も起きないように見える
     #[test]
     fn access_keys_are_unique_within_a_menu() {
-        for menu in Menu::ALL {
+        // 右クリックのメニューも見る（拾ってきた項目の割り当てが重なり得る）
+        for menu in Menu::ALL
+            .into_iter()
+            .chain([Menu::EditorContext, Menu::PreviewContext])
+        {
             // 折りたたみを開いた状態でも重ならないことを見る
             for open in [
                 None,
@@ -1440,6 +1569,85 @@ mod tests {
     fn the_menu_bar_lists_every_menu() {
         assert_eq!(Menu::ALL.len(), 6);
         assert_eq!(Menu::File.label(), "ファイル");
+        // 右クリックのメニューはメニューバーに並べない
+        assert!(!Menu::ALL.iter().any(|menu| menu.is_context()));
+    }
+
+    /// 右クリックのメニューに書いた名前は、元のメニューにある（名前を変えたら気づく）
+    #[test]
+    fn the_context_menus_find_every_name() {
+        let full = Context {
+            table_format: true,
+            wysiwyg: true,
+            ..context()
+        };
+        for (menu, _, names) in CONTEXT {
+            let shown = items(menu, full);
+            for name in names.iter().filter(|name| **name != "|") {
+                assert!(
+                    shown.iter().any(|item| name_of(item) == Some(*name)),
+                    "{} に {name} が無い",
+                    menu.label()
+                );
+            }
+            // 区切り線は端に置かず、続けない
+            assert!(!matches!(shown.first(), Some(Item::Separator)));
+            assert!(!matches!(shown.last(), Some(Item::Separator)));
+        }
+        // 表の整形を切っていれば表は出さない（区切り線も重ねない）
+        let shown = items(
+            Menu::EditorContext,
+            Context {
+                table_format: false,
+                ..context()
+            },
+        );
+        assert!(!shown.iter().any(|item| name_of(item) == Some("表")));
+        assert!(!shown
+            .windows(2)
+            .any(|pair| matches!(pair, [Item::Separator, Item::Separator])));
+    }
+
+    /// 編集画面の右クリック: 選んでいなければ切り取り・コピーは押せない（行ごとに写す設定を切ったとき）
+    #[test]
+    fn the_editor_context_menu_follows_the_selection() {
+        let none = Context {
+            has_selection: false,
+            line_copy: false,
+            ..context()
+        };
+        assert!(!is_enabled(&find(Menu::EditorContext, none, "切り取り")));
+        assert!(is_enabled(&find(Menu::EditorContext, none, "貼り付け")));
+        let some = Context {
+            has_selection: true,
+            ..none
+        };
+        assert!(is_enabled(&find(Menu::EditorContext, some, "切り取り")));
+        // プレビューで選んでいればコピーだけ押せる
+        let preview = Context {
+            preview_selection: true,
+            ..none
+        };
+        assert!(is_enabled(&find(Menu::PreviewContext, preview, "コピー")));
+        // 編集画面で選んでいても・行ごとに写せても、プレビューで選んでいなければ押せない
+        let editor_only = Context {
+            has_selection: true,
+            line_copy: true,
+            ..none
+        };
+        assert!(!is_enabled(&find(
+            Menu::PreviewContext,
+            editor_only,
+            "コピー"
+        )));
+        assert!(is_checked(&find(
+            Menu::PreviewContext,
+            Context {
+                mode: ViewMode::Split,
+                ..none
+            },
+            "分割"
+        )));
     }
 
     /// **文字コードと改行コードは 1 つのダイアログにまとめた**（R-04）。

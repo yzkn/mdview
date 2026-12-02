@@ -453,7 +453,7 @@ fn mime_of(path: &Path) -> &'static str {
 }
 
 /// Base64（RFC 4648）。**依存を増やさない**ために自前で持つ。
-pub(super) fn base64(bytes: &[u8]) -> String {
+pub(crate) fn base64(bytes: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
 
@@ -561,9 +561,9 @@ mod tests {
     use super::*;
     use crate::export::Silent;
 
-    /// 見本の置き場（リポジトリの `samples/`）。**土台のクレートの場所から辿る**（試験をどこから流しても同じ所を指す。v3 R-01）
+    /// 画像の置き場（`img/sample.png` がある。試験の中で作る）
     fn samples() -> std::path::PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../samples")
+        crate::export::test_images().to_path_buf()
     }
 
     fn html(text: &str) -> String {

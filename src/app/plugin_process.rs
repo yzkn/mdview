@@ -300,10 +300,10 @@ fn interpret(job: &Job, result: Result<Value, String>, logs: Vec<String>) -> Out
                     ));
                     continue;
                 }
-                effects.push(if kind == "setText" {
-                    Effect::SetText(text_of(effect))
-                } else {
-                    Effect::ReplaceSelection(text_of(effect))
+                effects.push(match kind {
+                    "setText" => Effect::SetText(text_of(effect)),
+                    "insert" => Effect::Insert(text_of(effect)),
+                    _ => Effect::ReplaceSelection(text_of(effect)),
                 });
             }
             other => {

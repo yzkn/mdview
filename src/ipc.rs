@@ -284,7 +284,8 @@ mod tests {
     /// 通り道の名前と居場所のファイルは、プロセス番号ごとに決まる
     #[test]
     fn endpoints_follow_the_process() {
-        assert!(endpoint(42).ends_with("mdview-42") || endpoint(42).ends_with("mdview-42.sock"));
+        let name = format!("{}-42", mdview_core::APP_NAME);
+        assert!(endpoint(42).ends_with(&name) || endpoint(42).ends_with(&format!("{name}.sock")));
         assert_eq!(registry_entry(7)["pid"], 7);
         if let Some(path) = registry_file(7) {
             assert!(path.ends_with("windows/7.json") || path.ends_with("windows\\7.json"));
