@@ -39,6 +39,10 @@ pub enum Transform {
     HtmlEscape,
     /// 文字参照（`&amp;`・`&#x41;`・`&#65;` など）を字に戻す
     HtmlUnescape,
+    /// 行を逆順にする（v3.5.0 R-15）
+    ReverseLines,
+    /// 英単語の頭を大文字に（v3.5.0 R-15。ほかの字はそのまま）
+    TitleCase,
 }
 
 impl Transform {
@@ -62,6 +66,8 @@ impl Transform {
             Transform::Base64Decode => "Base64 デコード",
             Transform::HtmlEscape => "HTML エスケープ",
             Transform::HtmlUnescape => "HTML エスケープを戻す",
+            Transform::ReverseLines => "行を逆順にする",
+            Transform::TitleCase => "英単語の頭を大文字に",
         }
     }
 
@@ -73,6 +79,7 @@ impl Transform {
                 | Transform::SortAscending
                 | Transform::SortDescending
                 | Transform::UniqueLines
+                | Transform::ReverseLines
         )
     }
 
@@ -85,9 +92,13 @@ impl Transform {
             | Transform::FullWidth
             | Transform::HalfKanaToFull
             | Transform::Hiragana
-            | Transform::Katakana => 0,
+            | Transform::Katakana
+            | Transform::TitleCase => 0,
             Transform::TabsToSpaces | Transform::SpacesToTabs => 1,
-            Transform::SortAscending | Transform::SortDescending | Transform::UniqueLines => 2,
+            Transform::SortAscending
+            | Transform::SortDescending
+            | Transform::UniqueLines
+            | Transform::ReverseLines => 2,
             Transform::UrlEncode
             | Transform::UrlDecode
             | Transform::Base64Encode
@@ -98,9 +109,10 @@ impl Transform {
     }
 
     /// 画面に出す並び。
-    pub const ALL: [Transform; 18] = [
+    pub const ALL: [Transform; 20] = [
         Transform::Upper,
         Transform::Lower,
+        Transform::TitleCase,
         Transform::HalfWidth,
         Transform::FullWidth,
         Transform::HalfKanaToFull,
@@ -111,6 +123,7 @@ impl Transform {
         Transform::SortAscending,
         Transform::SortDescending,
         Transform::UniqueLines,
+        Transform::ReverseLines,
         Transform::UrlEncode,
         Transform::UrlDecode,
         Transform::Base64Encode,
@@ -127,7 +140,24 @@ impl Transform {
 
     /// 変換する。読めない入力なら理由（画面に出す言葉）
     pub fn try_apply(self, text: &str, tab_width: usize) -> Result<String, &'static str> {
+        self.try_apply_with(text, tab_width, false)
+    }
+
+    /// 変換する。`ignore_case` なら行の並べ替えで大文字小文字を区別しない（v3.5.0 R-15）
+    pub fn try_apply_with(
+        self,
+        text: &str,
+        tab_width: usize,
+        ignore_case: bool,
+    ) -> Result<String, &'static str> {
         Ok(match self {
+            Transform::SortAscending if ignore_case => sort_lines_folded(text, false),
+            Transform::SortDescending if ignore_case => sort_lines_folded(text, true),
+            Transform::ReverseLines => with_lines(text, |mut lines| {
+                lines.reverse();
+                lines
+            }),
+            Transform::TitleCase => title_case(text),
             Transform::Upper => text.to_uppercase(),
             Transform::Lower => text.to_lowercase(),
             Transform::HalfWidth => to_half_width(text),
@@ -248,6 +278,42 @@ pub fn sort_lines(text: &str, descending: bool) -> String {
         });
         lines
     })
+}
+
+/// 大文字小文字を区別せずに並べ替える（同じなら元の順。v3.5.0 R-15）
+pub fn sort_lines_folded(text: &str, descending: bool) -> String {
+    with_lines(text, |mut lines| {
+        lines.sort_by(|a, b| {
+            let order = natural_cmp(&a.to_lowercase(), &b.to_lowercase());
+            if descending {
+                order.reverse()
+            } else {
+                order
+            }
+        });
+        lines
+    })
+}
+
+/// 英単語の頭を大文字にする（語の頭でない字・英字でない字はそのまま。v3.5.0 R-15）
+pub fn title_case(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut in_word = false;
+    for ch in text.chars() {
+        if ch.is_ascii_alphabetic() {
+            if in_word {
+                out.push(ch);
+            } else {
+                out.push(ch.to_ascii_uppercase());
+            }
+            in_word = true;
+        } else {
+            out.push(ch);
+            // 語の中の ' と数字は語を切らない（don't・mp3）
+            in_word = in_word && (ch == '\'' || ch.is_ascii_digit());
+        }
+    }
+    out
 }
 
 /// 重複した行を消す（最初に出てきたものを残し、並びは変えない）
@@ -732,6 +798,24 @@ mod tests {
         assert!(
             groups.windows(2).all(|w| w[0] <= w[1]),
             "まとまりごとに並ぶ: {groups:?}"
+        );
+    }
+
+    /// 行を逆順に・英単語の頭を大文字に・大文字小文字を区別しない並べ替え（v3.5.0 R-15）
+    #[test]
+    fn reverse_title_and_folded_sort() {
+        assert_eq!(Transform::ReverseLines.apply("a\nb\nc\n", 4), "c\nb\na\n");
+        assert_eq!(
+            Transform::TitleCase.apply("hello wORLD, don't mp3 日本", 4),
+            "Hello WORLD, Don't Mp3 日本"
+        );
+        assert_eq!(
+            Transform::SortAscending.try_apply_with("b\nA\na\nB", 4, true),
+            Ok("A\na\nb\nB".to_owned())
+        );
+        assert_eq!(
+            Transform::SortAscending.apply("b\nA\na\nB", 4),
+            "A\nB\na\nb"
         );
     }
 }

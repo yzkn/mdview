@@ -9,6 +9,8 @@
 
 // 文字コードの判定と変換（§19.4）
 pub mod encoding;
+// 保存時のバックアップとローカル履歴（v3.5.0 R-10）
+pub mod history;
 // 異常終了時の退避と復帰（§18.3）
 pub mod recover;
 // ファイルごとの位置の記憶（v3 R-10）
@@ -38,6 +40,8 @@ pub mod backdrop;
 pub mod mica;
 // MCP の操作ごとの扱いと呼ばれた記録（v2.4.0 R-06 6c）
 pub mod mcp_access;
+// v3.5.0 の手助けの設定（要件定義書 §2）
+pub mod aid_settings;
 
 pub use encoding::Encoding;
 

@@ -26,6 +26,10 @@ pub mod structure;
 pub mod table;
 // frontmatter の欄（v2.6.0 R-03）
 pub mod frontmatter;
+// HTML を Markdown に直して貼る（v3.5.0 R-07）
+pub mod html_md;
+// 段落を詰め直す（v3.5.0 R-13）
+pub mod reflow;
 
 /// 対応する括弧を探す（§4.8）。
 ///

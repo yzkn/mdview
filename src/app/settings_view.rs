@@ -127,6 +127,12 @@ pub enum SettingChange {
     LintRule(String, bool),
     /// 列番号（v2.3.0 R-07）
     EditorRuler(bool),
+    /// 現在行・括弧の強調・変えた行の印（v3.4.0 R-01・R-02・R-14）
+    HighlightCurrentLine(bool),
+    HighlightBrackets(bool),
+    ChangeMarks(bool),
+    /// 括弧・引用符を自動で閉じる（v3.4.0 R-06）
+    AutoClose(bool),
     EditorGuides(bool),
     /// 縦線の桁の欄に打った（**読めるときだけ変える**）
     GuideColumns(String),
@@ -242,6 +248,8 @@ pub enum SettingChange {
     ResetKey(Command),
     ResetAllKeys,
     OpenDefaultApps,
+    /// v3.5.0 の手助けの 1 項目（鍵と値。鍵は `AidSettings::KEYS`）
+    Aid(&'static str, String),
 }
 
 /// 設定画面を出している間の状態。
@@ -275,6 +283,8 @@ pub struct SettingsScreen {
     pub code_color_limit: String,
     /// 大きすぎるファイルの上限（打っている途中の字。v3 R-12）
     pub large_file: String,
+    /// v3.5.0 の手助けの数の欄（打っている途中の字）
+    pub aid_inputs: std::collections::BTreeMap<&'static str, String>,
 }
 
 impl SettingsScreen {
@@ -289,6 +299,7 @@ impl SettingsScreen {
         self.wysiwyg_limit = fresh.wysiwyg_limit;
         self.code_color_limit = fresh.code_color_limit;
         self.large_file = fresh.large_file;
+        self.aid_inputs.clear();
     }
 
     pub fn new(settings: &settings::Settings) -> Self {
@@ -320,6 +331,7 @@ impl SettingsScreen {
             wysiwyg_limit: settings.wysiwyg_limit_kb.to_string(),
             code_color_limit: settings.code_color_limit_kb.to_string(),
             large_file: settings.large_file_mb.to_string(),
+            aid_inputs: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -439,6 +451,10 @@ pub(super) fn page_items(page: SettingsPage, settings: &Settings) -> Vec<&'stati
             "tab_width",
             "show_gremlins",
             "soft_wrap",
+            // 現在行・括弧の強調・変えた行の印（v3.4.0 R-01・R-02・R-14）
+            "highlight_current_line",
+            "highlight_brackets",
+            "change_marks",
             "editor_syntax",
             "code_colors",
             "code_color_limit_kb",
@@ -457,6 +473,14 @@ pub(super) fn page_items(page: SettingsPage, settings: &Settings) -> Vec<&'stati
             "list_marker",
             "emphasis_marker",
             "strong_marker",
+            // v3.5.0 の手助け（表示）
+            "highlight_occurrences",
+            "status_count",
+            "count_skip_spaces",
+            "caret_scroll",
+            "dim_paragraphs",
+            "sticky_headings",
+            "sticky_headings_max",
         ],
         SettingsPage::Preview => vec![
             "preview_font_size",
@@ -507,10 +531,20 @@ pub(super) fn page_items(page: SettingsPage, settings: &Settings) -> Vec<&'stati
             "autosave_seconds",
             "watch_external",
             "reload_unmodified",
+            // v3.5.0 の手助け（保存）
+            "file_lock",
+            "backup",
+            "local_history",
+            "local_history_limit",
+            "local_history_max_kb",
+            "save_copy_open",
+            "clipboard_compare_left",
         ],
         SettingsPage::Assist => vec![
             "continue_lists",
             "line_copy",
+            // 括弧・引用符を自動で閉じる（v3.4.0 R-06）
+            "auto_close",
             "table_format",
             "paste_url_as_link",
             "paste_images",
@@ -531,6 +565,22 @@ pub(super) fn page_items(page: SettingsPage, settings: &Settings) -> Vec<&'stati
             "format_key",
             "format_save",
             "format_close",
+            // v3.5.0 の手助け（打鍵・貼り付け）
+            "auto_indent",
+            "auto_indent_brackets",
+            "smart_home",
+            "indent_style",
+            "indent_size",
+            "expand_selection_blocks",
+            "split_lines_keep",
+            "paste_html",
+            "rich_copy_style",
+            "path_complete",
+            "emoji_complete",
+            "reflow_column",
+            "clipboard_history",
+            "clipboard_history_limit",
+            "sort_ignore_case",
         ],
         SettingsPage::Snippets => Vec::new(),
         SettingsPage::Slides => vec![
@@ -641,6 +691,10 @@ pub(super) fn setting_change(key: &str, value: &str) -> Option<SettingChange> {
         "search_match_color" => SettingChange::SearchMatchColor(value.to_owned()),
         "search_current_color" => SettingChange::SearchCurrentColor(value.to_owned()),
         "editor_ruler" => SettingChange::EditorRuler(flag()?),
+        "highlight_current_line" => SettingChange::HighlightCurrentLine(flag()?),
+        "highlight_brackets" => SettingChange::HighlightBrackets(flag()?),
+        "change_marks" => SettingChange::ChangeMarks(flag()?),
+        "auto_close" => SettingChange::AutoClose(flag()?),
         "toc_depth" => SettingChange::TocDepth(value.trim().parse().ok()?),
         "lint_enabled" => SettingChange::LintEnabled(flag()?),
         "editor_guides" => SettingChange::EditorGuides(flag()?),
@@ -676,6 +730,10 @@ pub(super) fn setting_change(key: &str, value: &str) -> Option<SettingChange> {
         "sun_night_theme" => SettingChange::SunNightTheme(ThemePreference::parse(value)),
         "title_format" => SettingChange::TitleFormat(value.to_owned()),
         "status_format" => SettingChange::StatusFormat(value.to_owned()),
+        // v3.5.0 の手助け（表にある鍵）
+        _ if super::aid_settings_view::static_key(key).is_some() => {
+            SettingChange::Aid(super::aid_settings_view::static_key(key)?, value.to_owned())
+        }
         _ => return None,
     })
 }
@@ -871,6 +929,11 @@ impl App {
             SettingChange::SearchMatchColor(value) => self.settings.search_match_color = value,
             SettingChange::SearchCurrentColor(value) => self.settings.search_current_color = value,
             SettingChange::EditorRuler(on) => self.settings.editor_ruler = on,
+            SettingChange::HighlightCurrentLine(on) => self.settings.highlight_current_line = on,
+            SettingChange::HighlightBrackets(on) => self.settings.highlight_brackets = on,
+            SettingChange::ChangeMarks(on) => self.settings.change_marks = on,
+            SettingChange::AutoClose(on) => self.settings.auto_close = on,
+            SettingChange::Aid(key, value) => self.apply_aid_setting(key, value),
             SettingChange::LintEnabled(on) => self.settings.lint_enabled = on,
             SettingChange::LintRule(rule, on) => {
                 self.settings.lint_disabled.retain(|id| *id != rule);
@@ -1231,7 +1294,7 @@ impl App {
             SettingsPage::Preview => self.preview_page(),
             SettingsPage::Appearance => self.appearance_page(screen),
             SettingsPage::File => self.file_page(screen),
-            SettingsPage::Assist => self.assist_page(),
+            SettingsPage::Assist => self.assist_page(screen),
             SettingsPage::Snippets => self.snippets_page(screen),
             SettingsPage::Compare => self.compare_page(),
             SettingsPage::Slides => self.slides_page(),
@@ -1452,6 +1515,43 @@ impl App {
                 differs(&s.soft_wrap, &d.soft_wrap, SettingChange::SoftWrap(d.soft_wrap)),
             ),
             note("大きいファイルでは縦の位置の計算が重いため、設定を入れても折り返しません。"),
+            // 編集の手助け（v3.4.0 R-01・R-02・R-14）
+            with_reset(
+                toggle(
+                    "キャレットのある行を塗る",
+                    s.highlight_current_line,
+                    SettingChange::HighlightCurrentLine
+                ),
+                differs(
+                    &s.highlight_current_line,
+                    &d.highlight_current_line,
+                    SettingChange::HighlightCurrentLine(d.highlight_current_line)
+                ),
+            ),
+            with_reset(
+                toggle(
+                    "対応する括弧に枠を引く",
+                    s.highlight_brackets,
+                    SettingChange::HighlightBrackets
+                ),
+                differs(
+                    &s.highlight_brackets,
+                    &d.highlight_brackets,
+                    SettingChange::HighlightBrackets(d.highlight_brackets)
+                ),
+            ),
+            with_reset(
+                toggle(
+                    "保存してある元から変えた行に、行番号の欄で印を出す",
+                    s.change_marks,
+                    SettingChange::ChangeMarks
+                ),
+                differs(
+                    &s.change_marks,
+                    &d.change_marks,
+                    SettingChange::ChangeMarks(d.change_marks)
+                ),
+            ),
             // 列番号（v2.3.0 R-07）
             with_reset(
                 toggle(
@@ -1686,6 +1786,8 @@ impl App {
                 ),
             ),
             note("記法は「最初の書き方」が - ・ * ・ ** 、「もう一方」が * ・ _ ・ __ です（リストの印・強調・太字の順）。見出しは # で書きます。太字と強調は、編集画面の Ctrl+B・Ctrl+I でも同じ記法を使います。"),
+            // v3.5.0 の手助け（表示）
+            self.aid_section(screen, "表示の手助け", &super::aid_settings_view::EDITOR_KEYS),
         ]
         .spacing(10)
         .into()
@@ -2193,6 +2295,9 @@ impl App {
                 .padding([4, 10])
                 .on_press(Message::Setting(SettingChange::OpenDefaultApps)),
             note("Windows では、インストール時に「プログラムから開く」へこのアプリを登録できます。"),
+            // v3.5.0 の手助け（保存）
+            self.aid_section(screen, "保存とロック", &super::aid_settings_view::FILE_KEYS),
+            note("ロックは、Windows ではほかのアプリが開けないようにします。macOS・Linux は同じ仕組みを使うアプリだけを止めます。ローカル履歴は設定のフォルダーの history に置きます。"),
         ]
         .spacing(10)
         .into()
@@ -2501,7 +2606,7 @@ impl App {
         .into()
     }
 
-    fn assist_page(&self) -> Element<'_, Message> {
+    fn assist_page<'a>(&'a self, screen: &'a SettingsScreen) -> Element<'a, Message> {
         let s = &self.settings;
         let d = Settings::default();
         column![
@@ -2526,6 +2631,15 @@ impl App {
                     SettingChange::LineCopy
                 ),
                 differs(&s.line_copy, &d.line_copy, SettingChange::LineCopy(d.line_copy)),
+            ),
+            // 括弧・引用符を自動で閉じる（v3.4.0 R-06）
+            with_reset(
+                toggle(
+                    "括弧・引用符を打ったら閉じを足す（選んでいれば囲む）",
+                    s.auto_close,
+                    SettingChange::AutoClose
+                ),
+                differs(&s.auto_close, &d.auto_close, SettingChange::AutoClose(d.auto_close)),
             ),
             heading("表"),
             with_reset(
@@ -2625,6 +2739,8 @@ impl App {
             self.lint_rules_section(),
             // フォーマッター（v2.5.0 R-03）
             self.tidy_section(),
+            // v3.5.0 の手助け（打鍵・貼り付け）
+            self.aid_section(screen, "打鍵と貼り付けの手助け", &super::aid_settings_view::ASSIST_KEYS),
         ]
         .spacing(10)
         .into()

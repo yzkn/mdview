@@ -46,12 +46,19 @@ pub struct SearchState {
     /// **編集で走り直すときは飛ばない。** 打った場所から離れてしまう。
     /// 「置換」だけは明示の操作なので飛ぶ
     pub jump_after: bool,
+    /// 選んだ範囲の中だけで探す（v3.4.0 R-03。バイト）。**編集に合わせてずらす**（`App::shift_aids`）
+    pub scope: Option<std::ops::Range<usize>>,
 }
 
 impl SearchState {
     /// 走査の結果を受け取る。
     pub fn accept(&mut self, found: Found) {
         self.matches = found.matches;
+        // **範囲の中だけを残す**（v3.4.0 R-03）。走査は文書の全体を見る（範囲だけを写して探すと位置がずれる）
+        if let Some(scope) = &self.scope {
+            self.matches
+                .retain(|found| scope.start <= found.start && found.end <= scope.end);
+        }
         self.truncated = found.truncated;
         self.current = 0;
         self.searching = false;
@@ -96,6 +103,19 @@ impl SearchState {
         Pattern::compile(&self.query, self.use_regex, self.case_sensitive)
             .map(|pattern| pattern.whole_words(self.whole_word))
             .map_err(|error| error.to_string())
+    }
+
+    /// すべて置換の編集を、範囲の中のものだけにする（v3.4.0 R-03）
+    pub fn within_scope(
+        &self,
+        mut plan: crate::search::replace::Plan,
+    ) -> crate::search::replace::Plan {
+        if let Some(scope) = &self.scope {
+            plan.edits
+                .retain(|edit| scope.start <= edit.at && edit.at + edit.removed.len() <= scope.end);
+            plan.count = plan.edits.len();
+        }
+        plan
     }
 
     pub fn current_match(&self) -> Option<Match> {
@@ -214,6 +234,24 @@ mod tests {
         });
         assert_eq!(state.current, 0);
         assert!(!state.searching);
+    }
+
+    /// 範囲の外の一致は受け取らない（v3.4.0 R-03）
+    #[test]
+    fn matches_outside_the_scope_are_dropped() {
+        let mut state = SearchState {
+            scope: Some(2..7),
+            ..SearchState::default()
+        };
+        state.accept(Found {
+            matches: vec![
+                Match { start: 0, end: 1 },
+                Match { start: 2, end: 4 },
+                Match { start: 6, end: 8 },
+            ],
+            truncated: false,
+        });
+        assert_eq!(state.matches, vec![Match { start: 2, end: 4 }]);
     }
 
     /// **編集したら控えてある一致を捨てる**（§10.38）。

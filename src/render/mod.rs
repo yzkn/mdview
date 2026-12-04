@@ -39,8 +39,9 @@ pub use divider::{Divider, WIDTH as DIVIDER_WIDTH};
 /// 描画器そのものは要らないためである
 pub type PdfMeasurer = measure::IcedMeasurer<iced::Renderer>;
 pub use editor::{
-    advance_scroll_x, cells_before, take_whole_lines, text_left, Action, Caret, CompletionView,
-    CursorMove, DiffMarks, EditorState, EditorView, ImeAction, LineMark, RectSelection,
+    advance_scroll_x, cells_before, take_whole_lines, text_left, Action, Caret, CaretScroll,
+    ChangeKind, CompletionView, CursorMove, DiffMarks, EditorState, EditorView, GutterMarks,
+    ImeAction, LineMark, RectSelection,
 };
 pub use mdview_core::render::palette;
 pub use mdview_core::render::token_color;
@@ -238,6 +239,8 @@ pub enum Message {
     InsertStamp(crate::edit::datetime::Stamp),
     /// 対応する括弧へ飛ぶ
     MatchBracket,
+    /// 一般的なエディタに揃える手助け（v3.4.0。`crate::app::aids`）
+    Aid(crate::app::aids::Aid),
     /// 行番号を指定して飛ぶ欄を出す
     OpenGoto,
     /// 行番号の入力が変わった

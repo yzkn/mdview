@@ -7,6 +7,7 @@
 //! 自前で描く。アプリが直接キーを受けるため、v1 で起きた
 //! 「Windows でアクセラレータが発火しない」が構造的に起きない。
 
+use super::aids::AidCommand;
 use super::keymap::{Command, Keymap};
 use crate::app::Format;
 use crate::render::{FileCommand, Message, ViewMode};
@@ -164,6 +165,8 @@ const GROUPS: [(Menu, Submenu, &str, &[&str]); 7] = [
             "ファイルを比べる…",
             "アプリ内で選んで比べる…",
             "保存してある元と比べる",
+            "ローカル履歴…",
+            "クリップボードと比べる",
             "フォルダーを比べる…",
             "3 つのファイルをマージする…",
             "パッチを当てる…",
@@ -189,13 +192,27 @@ const GROUPS: [(Menu, Submenu, &str, &[&str]); 7] = [
             "キャレットを下に足す",
             "同じ語を選ぶ（次の 1 つ）",
             "同じ語を選ぶ（全部）",
+            "選択範囲を広げる",
+            "選択範囲を狭める",
+            "選んだ範囲を行ごとのキャレットに",
+            "上書きモード",
         ],
     ),
     (
         Menu::Edit,
         Submenu::Lines,
         "行の複製",
-        &["行の複製", "行の削除", "行の連結", "字下げ", "字下げを戻す"],
+        &[
+            "行の複製",
+            "行の削除",
+            "行の連結",
+            "行を上へ",
+            "行を下へ",
+            "行末の空白を消す",
+            "段落を詰め直す",
+            "字下げ",
+            "字下げを戻す",
+        ],
     ),
     (
         Menu::Edit,
@@ -544,6 +561,8 @@ pub struct Context<'a> {
     pub has_folds: bool,
     /// 読み込んだプラグイン（プラグインのメニューに出す）
     pub plugins: &'a super::plugins::Plugins,
+    /// 一般的なエディタに揃える手助けの状態（v3.4.0）
+    pub aids: super::aids::MenuState,
 }
 
 impl Context<'_> {
@@ -551,6 +570,15 @@ impl Context<'_> {
     fn accel(&self, command: Command) -> String {
         self.keymap.accel(command)
     }
+}
+
+/// 手助けの操作の項目（v3.4.0）。名前・打鍵・押したときのメッセージを `AidCommand` から作る
+fn aid_item(context: &Context<'_>, command: AidCommand) -> Item {
+    Item::action(
+        command.menu_label(),
+        context.accel(Command::Aid(command)),
+        command.message(),
+    )
 }
 
 /// 1 つのメニューの中身（下の階層は見出しだけ。v3 R-05）。
@@ -617,6 +645,11 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
             )
             .enabled(!context.busy)
             .access('D'),
+            // ローカル履歴の版と比べる（v3.5.0 R-10）
+            aid_item(&context, AidCommand::LocalHistory)
+                .enabled(!context.busy && context.aids.has_file),
+            // クリップボードと比べる（v3.5.0 R-17）
+            aid_item(&context, AidCommand::CompareClipboard).enabled(!context.busy),
             // フォルダーの比較・3 つのファイルのマージ（v2.6.0 R-04）
             Item::action(
                 "フォルダーを比べる…",
@@ -661,6 +694,10 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
             )
             .enabled(!context.busy)
             .access('A'),
+            // ファイルの名前の変更・コピーを保存（v3.5.0 R-16）
+            aid_item(&context, AidCommand::RenameFile)
+                .enabled(!context.busy && context.aids.has_file),
+            aid_item(&context, AidCommand::SaveCopy).enabled(!context.busy),
             // **BOM の有無は状態表示の隣で切り替えたくなる**ので、
             // ステータスバーに出している表記（§7.4）と同じ言葉にする
             Item::action(
@@ -679,6 +716,9 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
             )
             .enabled(!context.busy)
             .access('E'),
+            // パスのコピー・保存先のフォルダーを開く（v3.4.0 R-10）。**無題・URL では押せない**
+            aid_item(&context, AidCommand::CopyPath).enabled(context.aids.has_file),
+            aid_item(&context, AidCommand::RevealInFolder).enabled(context.aids.has_file),
             Item::Separator,
             Item::action(
                 "PDF に出力…",
@@ -734,6 +774,11 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
                 // **貼り付けはいつでも押せる。** クリップボードの中身は
                 // 読みに行くまで分からず、毎回覗くと他のアプリの邪魔になる
                 Item::action("貼り付け", c(Command::Paste), Message::Paste).access('P'),
+                // 書式なしで貼る・HTML として写す（v3.5.0 R-07・R-08）
+                aid_item(&context, AidCommand::PastePlain),
+                // クリップボードの履歴から貼り付け（v3.5.0 R-14）
+                aid_item(&context, AidCommand::ClipboardHistory),
+                aid_item(&context, AidCommand::CopyAsHtml),
                 Item::action("すべて選択", c(Command::SelectAll), Message::SelectAll).access('A'),
                 // マルチカーソル（v3 R-11）
                 Item::action(
@@ -756,6 +801,13 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
                     c(Command::SelectAllOccurrences),
                     Message::SelectOccurrence(true),
                 ),
+                // 選択範囲の拡大・縮小（v3.5.0 R-04）
+                aid_item(&context, AidCommand::ExpandSelection),
+                aid_item(&context, AidCommand::ShrinkSelection),
+                // 選んだ範囲を行ごとのキャレットに（v3.5.0 R-06）
+                aid_item(&context, AidCommand::SplitIntoLines).enabled(context.has_selection),
+                // 上書きモード（v3.4.0 R-17。Insert）
+                aid_item(&context, AidCommand::ToggleOverwrite).checked(context.aids.overwrite),
                 Item::Separator,
                 Item::action(
                     "行の複製",
@@ -765,6 +817,13 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
                 .access('D'),
                 Item::action("行の削除", c(Command::DeleteLine), Message::DeleteLine).access('L'),
                 Item::action("行の連結", c(Command::JoinLines), Message::JoinLines).access('J'),
+                // 行の上下移動（v3.4.0 R-07）
+                aid_item(&context, AidCommand::MoveLineUp),
+                aid_item(&context, AidCommand::MoveLineDown),
+                // 行末の空白を消す（v3.4.0 R-18）
+                aid_item(&context, AidCommand::TrimTrailing),
+                // 段落を詰め直す（v3.5.0 R-13）
+                aid_item(&context, AidCommand::Reflow),
                 Item::action("字下げ", "Tab", Message::Indent(true))
                     .enabled(context.has_selection)
                     .access('I'),
@@ -836,6 +895,8 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
                     c(Command::InsertSnippet),
                     Message::OpenSnippetPicker,
                 ),
+                // 単語の補完（v3.4.0 R-05）
+                aid_item(&context, AidCommand::WordComplete),
                 // **目次と見出しの番号**（v2.3.0 R-10）
                 Item::Separator,
                 Item::action(
@@ -883,6 +944,11 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
                     ),
                 )
                 .enabled(context.tidy_menu.1),
+                // キーボードマクロ（v3.4.0 R-19）。名前は割り当ての画面・コマンドパレットと揃え、記録中は印を付ける
+                Item::Separator,
+                aid_item(&context, AidCommand::MacroRecord).checked(context.aids.recording),
+                aid_item(&context, AidCommand::MacroPlay)
+                    .enabled(context.aids.has_macro && !context.aids.recording),
             ]);
             items
         }
@@ -952,6 +1018,10 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
             )
             .checked(context.show_invisibles)
             .access('W'),
+            // 編集画面を上下に分ける（v3.4.0 R-15）
+            aid_item(&context, AidCommand::SplitEditor).checked(context.aids.split),
+            // 文書の統計（v3.5.0 R-05）
+            aid_item(&context, AidCommand::DocumentStats),
             Item::Separator,
             // **倍率は数で出す。** 「拡大」だけでは、いまどこに居るのか分からない
             Item::action("拡大", c(Command::ZoomIn), Message::ZoomIn)
@@ -1051,6 +1121,15 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
             )
             .access('K'),
             Item::action("指定行へジャンプ…", c(Command::GotoLine), Message::OpenGoto).access('G'),
+            // 戻る・進む（v3.4.0 R-13）
+            aid_item(&context, AidCommand::NavigateBack).enabled(context.aids.can_back),
+            aid_item(&context, AidCommand::NavigateForward).enabled(context.aids.can_forward),
+            Item::Separator,
+            // ブックマーク（v3.4.0 R-12）
+            aid_item(&context, AidCommand::ToggleBookmark),
+            aid_item(&context, AidCommand::NextBookmark).enabled(context.aids.has_bookmarks),
+            aid_item(&context, AidCommand::PreviousBookmark).enabled(context.aids.has_bookmarks),
+            aid_item(&context, AidCommand::ClearBookmarks).enabled(context.aids.has_bookmarks),
             Item::Separator,
             Item::action(
                 "前の見出しへ",
@@ -1419,6 +1498,10 @@ mod tests {
             read_only: false,
             has_folds: true,
             plugins: plugins(),
+            aids: crate::app::aids::MenuState {
+                has_file: true,
+                ..Default::default()
+            },
         }
     }
 

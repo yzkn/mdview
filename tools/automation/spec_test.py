@@ -745,9 +745,13 @@ def settings_screen_opens_and_covers(ctx):
 PAGE_ITEMS = {
     "window": ["window_position", "always_on_top"],
     "editor": ["editor_font", "editor_font_size", "editor_line_spacing", "tab_width",
-               "show_gremlins", "soft_wrap", "editor_syntax", "code_colors", "code_color_limit_kb", "code_color_extensions",
+               "show_gremlins", "soft_wrap", "highlight_current_line", "highlight_brackets", "change_marks",
+               "editor_syntax", "code_colors", "code_color_limit_kb", "code_color_extensions",
                "search_match_color", "search_current_color", "editor_ruler", "editor_guides",
-               "editor_guide_columns", "minimap", "minimap_width", "wysiwyg", "wysiwyg_limit_kb", "wysiwyg_table_align", "list_marker", "emphasis_marker", "strong_marker"],
+               "editor_guide_columns", "minimap", "minimap_width", "wysiwyg", "wysiwyg_limit_kb", "wysiwyg_table_align", "list_marker", "emphasis_marker", "strong_marker",
+               # 編集の手助け（v3.5.0）
+               "highlight_occurrences", "status_count", "count_skip_spaces", "caret_scroll",
+               "dim_paragraphs", "sticky_headings", "sticky_headings_max"],
     # プレビューから編集の行へ（v2.4.0 R-03）
     # 図の拡大（v2.4.0 R-04）
     "preview": ["preview_font_size", "frontmatter_panel", "html_tables", "html_elements", "github_alerts", "preview_jump", "preview_jump_click", "preview_follow_caret",
@@ -758,9 +762,17 @@ PAGE_ITEMS = {
                    "bg_dark_image", "bg_dark_opacity", "bg_dark_blur",
                    "title_format", "status_format"],
     "file": ["remember_urls", "remote_images", "url_system_proxy", "recent_limit", "remember_positions", "positions_limit", "large_file_mb", "autosave_draft", "autosave", "autosave_seconds",
-             "watch_external", "reload_unmodified"],
-    "assist": ["continue_lists", "line_copy", "table_format", "paste_url_as_link", "paste_images",
-               "image_markup", "image_folder", "toc_depth", "lint_enabled", "format_tables", "format_bullets", "format_bullet", "format_emphasis", "lint_fix_menu", "lint_fix_key", "lint_fix_save", "lint_fix_close", "format_menu", "format_key", "format_save", "format_close"],
+             "watch_external", "reload_unmodified",
+             # 編集の手助け（v3.5.0）
+             "file_lock", "backup", "local_history", "local_history_limit", "local_history_max_kb",
+             "save_copy_open", "clipboard_compare_left"],
+    "assist": ["continue_lists", "line_copy", "auto_close", "table_format", "paste_url_as_link", "paste_images",
+               "image_markup", "image_folder", "toc_depth", "lint_enabled", "format_tables", "format_bullets", "format_bullet", "format_emphasis", "lint_fix_menu", "lint_fix_key", "lint_fix_save", "lint_fix_close", "format_menu", "format_key", "format_save", "format_close",
+               # 編集の手助け（v3.5.0）
+               "auto_indent", "auto_indent_brackets", "smart_home", "indent_style", "indent_size",
+               "expand_selection_blocks", "split_lines_keep", "paste_html", "rich_copy_style",
+               "path_complete", "emoji_complete", "reflow_column", "clipboard_history",
+               "clipboard_history_limit", "sort_ignore_case"],
     # v2.3.0 R-02
     # MCP（v2.4.0 R-06 6c）
     "slides": ["marp_slides", "marp_assist", "marp_present_info", "marp_export_format", "pptx_embed_fonts"],
@@ -778,6 +790,8 @@ CHANGED = {
     "preview_font_size": "20", "theme": "dark", "recent_limit": "5",
     "autosave_draft": "false", "autosave": "true", "autosave_seconds": "10",
     "watch_external": "false", "reload_unmodified": "true", "continue_lists": "false", "line_copy": "false",
+    "highlight_current_line": "false", "highlight_brackets": "false", "change_marks": "false",
+    "auto_close": "false",
     "table_format": "false", "paste_url_as_link": "false", "paste_images": "false",
     "image_markup": "markdown", "image_folder": "pics",
     # v2.2.0
@@ -795,6 +809,17 @@ CHANGED = {
     "preview_jump": "false", "preview_jump_click": "alt", "preview_follow_caret": "false",
     "figure_zoom": "false", "figure_button": "false", "figure_png_scale": "3",
     "code_copy_button": "false", "mcp_enabled": "false", "mcp_headless": "false", "mcp_http": "true", "mcp_http_port": "39300", "marp_slides": "false", "marp_assist": "false", "marp_present_info": "true", "marp_export_format": "pptx", "pptx_embed_fonts": "false", "remember_urls": "false", "remote_images": "true", "url_system_proxy": "false", "frontmatter_panel": "false", "html_tables": "false", "html_elements": "false", "github_alerts": "false", "remember_positions": "false", "positions_limit": "20", "large_file_mb": "500", "wysiwyg": "false", "wysiwyg_limit_kb": "2048", "wysiwyg_table_align": "true", "format_tables": "false", "format_bullets": "false", "format_bullet": "+", "format_emphasis": "false", "lint_fix_menu": "false", "lint_fix_key": "false", "lint_fix_save": "true", "lint_fix_close": "true", "format_menu": "false", "format_key": "false", "format_save": "true", "format_close": "true", "list_marker": "second", "emphasis_marker": "second", "strong_marker": "second", "window_material": "opaque", "window_body_tint": "false", "look_os": "false",
+    # v3.5.0（編集の手助け）
+    "highlight_occurrences": "word", "status_count": "words", "count_skip_spaces": "false",
+    "caret_scroll": "center", "dim_paragraphs": "always", "sticky_headings": "false",
+    "sticky_headings_max": "5", "auto_indent": "false", "auto_indent_brackets": "false",
+    "smart_home": "false", "expand_selection_blocks": "false", "split_lines_keep": "true",
+    "paste_html": "false", "rich_copy_style": "false", "path_complete": "key", "reflow_column": "72",
+    "clipboard_history": "false", "clipboard_history_limit": "50", "sort_ignore_case": "true",
+    "emoji_complete": "shortcode", "indent_style": "spaces", "indent_size": "2",
+    "backup": "beside", "local_history": "false", "local_history_limit": "10",
+    "local_history_max_kb": "2048", "save_copy_open": "true", "clipboard_compare_left": "false",
+    "file_lock": "write",
 }
 
 
@@ -1639,10 +1664,11 @@ def direct_editor_keys_are_not_rebindable(ctx):
 
     missing = sorted(plain(n) for n in menu_names - recent if plain(n) not in rows and plain(n) not in NOT_REBINDABLE)
     assert not missing, f"メニューにあるのに割り当ての画面に無い: {missing}"
-    # 割り当ての画面の打鍵は、すべて Ctrl・Alt・F キーを含む（直に扱う打鍵は無い）
+    # 割り当ての画面の打鍵は、すべて Ctrl・Alt・F キーを含む（直に扱う打鍵は無い）。
+    # Insert だけは例外（v3.4.0 R-17 の上書きモード。エディタは Insert を直に扱わない）
     for name, value in rows.items():
         for chord in [v.strip() for v in value.split(" / ") if v.strip()]:
-            assert re.search(r"Ctrl|Alt|F\d", chord), f"{name} の {chord} は直に扱う打鍵"
+            assert re.search(r"Ctrl|Alt|F\d", chord) or chord == "Insert", f"{name} の {chord} は直に扱う打鍵"
     for forbidden in ["Enter", "BackSpace", "Tab", "カーソル", "左へ", "右へ", "文字の入力"]:
         assert not any(forbidden in n for n in rows), f"{forbidden} が割り当ての対象にある"
 

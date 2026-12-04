@@ -35,9 +35,55 @@ pub fn open(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// ファイルの入っているフォルダーを、そのファイルを選んだ状態で開く（v3.4.0 R-10）。
+///
+/// **Windows は `explorer /select,"パス"` を 1 つの引数のまま渡す。** `Command` に任せると
+/// 引数全体を `"` で括り、explorer は空白を含むパスを選べない
+#[cfg(windows)]
+pub fn reveal(path: &Path) -> std::io::Result<()> {
+    use std::os::windows::process::CommandExt;
+    std::process::Command::new("explorer")
+        .raw_arg(reveal_argument(path))
+        .spawn()?;
+    Ok(())
+}
+
+/// explorer に渡す引数（v3.4.0 R-10）
+#[cfg(any(windows, test))]
+fn reveal_argument(path: &Path) -> String {
+    format!("/select,\"{}\"", path.display())
+}
+
+/// macOS は Finder で選ぶ（`open -R`）
+#[cfg(target_os = "macos")]
+pub fn reveal(path: &Path) -> std::io::Result<()> {
+    std::process::Command::new("open")
+        .arg("-R")
+        .arg(path)
+        .spawn()?;
+    Ok(())
+}
+
+/// Linux などはファイルを選べないので、入っているフォルダーを開く
+#[cfg(not(any(windows, target_os = "macos")))]
+pub fn reveal(path: &Path) -> std::io::Result<()> {
+    let folder = path.parent().unwrap_or(path);
+    std::process::Command::new("xdg-open").arg(folder).spawn()?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 空白を含むパスでも、`/select,` のあとを `"` で括る（v3.4.0 R-10）
+    #[test]
+    fn the_reveal_argument_quotes_the_path() {
+        assert_eq!(
+            reveal_argument(Path::new("C:/My Documents/a b.md")),
+            "/select,\"C:/My Documents/a b.md\""
+        );
+    }
 
     /// **端末ごとに開き方が違う。** いま動いている OS のものが出ること
     #[test]

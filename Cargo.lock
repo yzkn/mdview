@@ -3106,7 +3106,7 @@ dependencies = [
 
 [[package]]
 name = "mdview"
-version = "3.3.0"
+version = "3.5.0"
 dependencies = [
  "arboard",
  "boa_engine",
@@ -3141,7 +3141,7 @@ dependencies = [
 
 [[package]]
 name = "mdview-core"
-version = "3.3.0"
+version = "3.5.0"
 dependencies = [
  "boa_engine",
  "chrono",

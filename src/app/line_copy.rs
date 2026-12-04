@@ -65,7 +65,7 @@ impl App {
             start..next
         };
         if range.is_empty() {
-            return iced::clipboard::write(text);
+            return self.clip_write(text);
         }
         let before = self.caret_byte();
         let removed = rope.byte_slice(range.clone()).to_string();
@@ -79,7 +79,7 @@ impl App {
         let line = line.min(last);
         self.editor.place_caret(line, 0);
         self.follow_cursor();
-        iced::clipboard::write(text)
+        self.clip_write(text)
     }
 
     /// 行ごとに写したものなら、キャレットの行の頭に貼る。**貼ったら `true`**

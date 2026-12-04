@@ -483,6 +483,15 @@ impl App {
         if self.refuse_edit() {
             return Task::none();
         }
+        // HTML があれば Markdown に直して貼る（v3.5.0 R-07）。直せなければ下へ
+        if let Some(task) = self.paste_html_task() {
+            return task;
+        }
+        self.paste_without_html()
+    }
+
+    /// HTML を見たあとの貼り付け（画像・文字）
+    pub(super) fn paste_without_html(&mut self) -> Task<Message> {
         if !self.settings.paste_images || !self.markdown_assist() {
             return iced::clipboard::read().map(Message::Pasted);
         }

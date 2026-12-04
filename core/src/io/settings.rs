@@ -592,6 +592,19 @@ pub struct Settings {
     pub continue_lists: bool,
     /// 選んでいないときの切り取り・コピーを行ごとにし、行ごとに写したものは行の頭に貼る（v3 R-17）
     pub line_copy: bool,
+    /// キャレットのある行を塗る（v3.4.0 R-01）
+    pub highlight_current_line: bool,
+    /// 対応する括弧に枠を引く（v3.4.0 R-02）
+    pub highlight_brackets: bool,
+    /// 保存してある元と比べて変えた行に印を出す（v3.4.0 R-14）
+    pub change_marks: bool,
+    /// 括弧・引用符を自動で閉じる（v3.4.0 R-06）
+    pub auto_close: bool,
+    /// v3.5.0 の手助けの設定（R-01〜R-20。鍵・既定・読み書きは表 1 つ）
+    pub aid: super::aid_settings::AidSettings,
+    /// 検索・置換の履歴（v3.4.0 R-04。新しい順に [`HISTORY_LIMIT`] 件まで）
+    pub search_history: Vec<String>,
+    pub replace_history: Vec<String>,
     pub table_format: bool,
     pub paste_url_as_link: bool,
     pub paste_images: bool,
@@ -789,7 +802,70 @@ pub const SUN_OFFSET_MAX: i32 = 720;
 pub const DEFAULT_TITLE_FORMAT: &str = "{readonly}{name}{dirty} — {app}";
 /// ステータスバーの既定の書式（v2.2.0）。v2.1 までの表示と同じものになる
 pub const DEFAULT_STATUS_FORMAT: &str =
-    "{name} ・ {state} ・ Ln {line}, Col {col} ・ {encoding} ・ {mode} ・ {size}";
+    "{name} ・ {state}{flags} ・ Ln {line}, Col {col}{selection}{count} ・ {encoding} ・ {mode} ・ {size}";
+
+/// 前の版の既定のステータスバーの書式（v3.3.0 まで・v3.4.0。v3.4.0 R-08・v3.5.0 R-05）。
+/// **これのままなら読むときに新しい既定へ読み替える**
+pub const PREVIOUS_STATUS_FORMATS: [&str; 2] = [
+    "{name} ・ {state} ・ Ln {line}, Col {col} ・ {encoding} ・ {mode} ・ {size}",
+    "{name} ・ {state}{flags} ・ Ln {line}, Col {col}{selection} ・ {encoding} ・ {mode} ・ {size}",
+];
+
+/// 検索・置換の履歴に残す数（v3.4.0 R-04）
+pub const HISTORY_LIMIT: usize = 20;
+
+/// 履歴を 1 行に書く（v3.4.0 R-04）。**`%` `|` `"` `\` と改行を `%xx` に逃がす**
+fn join_history(items: &[String]) -> String {
+    items
+        .iter()
+        .take(HISTORY_LIMIT)
+        .map(|item| {
+            let mut out = String::with_capacity(item.len());
+            for ch in item.chars() {
+                match ch {
+                    '%' | '|' | '"' | '\\' | '\n' | '\r' => {
+                        out.push_str(&format!("%{:02X}", ch as u32))
+                    }
+                    _ => out.push(ch),
+                }
+            }
+            out
+        })
+        .collect::<Vec<_>>()
+        .join("|")
+}
+
+/// [`join_history`] の逆。読めない `%` はそのまま残す
+fn split_history(value: &str) -> Vec<String> {
+    value
+        .split('|')
+        .filter(|item| !item.is_empty())
+        .map(|item| {
+            let mut out = String::with_capacity(item.len());
+            let mut rest = item;
+            while let Some(at) = rest.find('%') {
+                out.push_str(&rest[..at]);
+                let code = rest
+                    .get(at + 1..at + 3)
+                    .and_then(|hex| u8::from_str_radix(hex, 16).ok())
+                    .filter(u8::is_ascii);
+                match code {
+                    Some(byte) => {
+                        out.push(char::from(byte));
+                        rest = &rest[at + 3..];
+                    }
+                    None => {
+                        out.push('%');
+                        rest = &rest[at + 1..];
+                    }
+                }
+            }
+            out.push_str(rest);
+            out
+        })
+        .take(HISTORY_LIMIT)
+        .collect()
+}
 
 /// 覚えておく数の既定。
 ///
@@ -876,6 +952,13 @@ impl Default for Settings {
             preview_font_size: 15.0,
             continue_lists: true,
             line_copy: true,
+            highlight_current_line: true,
+            highlight_brackets: true,
+            change_marks: true,
+            auto_close: true,
+            aid: super::aid_settings::AidSettings::default(),
+            search_history: Vec::new(),
+            replace_history: Vec::new(),
             table_format: true,
             paste_url_as_link: true,
             paste_images: true,
@@ -1146,6 +1229,19 @@ impl Settings {
         ));
         out.push_str(&format!("positions_limit = {}\n", self.positions_limit));
         out.push_str(&format!("line_copy = {}\n", self.line_copy));
+        // v3.4.0 R-01・R-02・R-14・R-06
+        out.push_str(&format!(
+            "highlight_current_line = {}\nhighlight_brackets = {}\nchange_marks = {}\nauto_close = {}\n",
+            self.highlight_current_line, self.highlight_brackets, self.change_marks, self.auto_close
+        ));
+        // v3.5.0 の手助け（表の順）
+        out.push_str(&self.aid.to_toml());
+        // 検索・置換の履歴（v3.4.0 R-04）。**`|` で区切り、区切りと引用符は逃がす**（正規表現に `|` が入る）
+        out.push_str(&format!(
+            "search_history = \"{}\"\nreplace_history = \"{}\"\n",
+            join_history(&self.search_history),
+            join_history(&self.replace_history)
+        ));
         out.push_str(&format!("look_os = {}\n", self.look_os));
         out.push_str(&format!("large_file_mb = {}\n", self.large_file_mb));
         out.push_str(&format!(
@@ -1391,7 +1487,7 @@ impl Settings {
     /// 外部クレートを使わない。読むのは平らな数項目だけで、
     /// TOML の全機能は要らない。
     pub fn from_toml(text: &str) -> Self {
-        const BOOL_KEYS: [&str; 63] = [
+        const BOOL_KEYS: [&str; 67] = [
             "toc_visible",
             "scroll_sync",
             "show_invisibles",
@@ -1418,6 +1514,11 @@ impl Settings {
             "github_alerts",
             "remember_positions",
             "line_copy",
+            // v3.4.0 R-01・R-02・R-14・R-06
+            "highlight_current_line",
+            "highlight_brackets",
+            "change_marks",
+            "auto_close",
             "editor_ruler",
             "editor_guides",
             "lint_enabled",
@@ -1507,6 +1608,11 @@ impl Settings {
                 snippets_custom = value == "true";
                 continue;
             }
+            // v3.5.0 の手助け（表にある鍵。読めない値ならその項目だけ既定のまま）
+            if super::aid_settings::AidSettings::KEYS.contains(&key) {
+                settings.aid.set(key, value);
+                continue;
+            }
 
             match key {
                 "theme" => settings.theme = ThemePreference::parse(value),
@@ -1535,6 +1641,12 @@ impl Settings {
                 "github_alerts" => settings.github_alerts = flag,
                 "remember_positions" => settings.remember_positions = flag,
                 "line_copy" => settings.line_copy = flag,
+                "highlight_current_line" => settings.highlight_current_line = flag,
+                "highlight_brackets" => settings.highlight_brackets = flag,
+                "change_marks" => settings.change_marks = flag,
+                "auto_close" => settings.auto_close = flag,
+                "search_history" => settings.search_history = split_history(value),
+                "replace_history" => settings.replace_history = split_history(value),
                 "positions_limit" => {
                     if let Some(parsed) = ranged(value, 1..=POSITIONS_LIMIT_MAX) {
                         settings.positions_limit = parsed;
@@ -1616,6 +1728,10 @@ impl Settings {
                 "autosave" => settings.autosave = flag,
                 "editor_font" => settings.editor_font = value.to_owned(),
                 "title_format" => settings.title_format = value.to_owned(),
+                // **前の版の既定のままなら、いまの既定へ読み替える**（v3.4.0 R-08。選択の字数と状態の印を足した）
+                "status_format" if PREVIOUS_STATUS_FORMATS.contains(&value) => {
+                    settings.status_format = DEFAULT_STATUS_FORMAT.to_owned()
+                }
                 "status_format" => settings.status_format = value.to_owned(),
                 // **空や上へ出る名前は採らない。** 文書の外へ書き出さない
                 "image_folder" => {
@@ -2105,6 +2221,20 @@ mod tests {
             preview_font_size: 18.0,
             continue_lists: false,
             line_copy: false,
+            highlight_current_line: false,
+            highlight_brackets: false,
+            change_marks: false,
+            auto_close: false,
+            aid: {
+                let mut aid = super::super::aid_settings::AidSettings::default();
+                assert!(aid.set("caret_scroll", "center"));
+                assert!(aid.set("file_lock", "write"));
+                assert!(aid.set("auto_indent", "false"));
+                assert!(aid.set("reflow_column", "100"));
+                aid
+            },
+            search_history: vec!["a|b".to_owned(), "\"x\"%".to_owned(), "c\\d".to_owned()],
+            replace_history: vec!["$1".to_owned()],
             table_format: false,
             paste_url_as_link: false,
             paste_images: false,

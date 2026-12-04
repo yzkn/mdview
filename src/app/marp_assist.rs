@@ -15,6 +15,44 @@ pub(super) struct Completion {
     pub selected: usize,
     /// 候補を出した行
     line: usize,
+    /// 何の候補か。**単語の補完は打ち進めたら候補を絞り直す**（Marp の決め直しでは消さない。v3.4.0 R-05）
+    pub kind: CompletionKind,
+}
+
+/// 候補の出どころ
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum CompletionKind {
+    /// Marp の指示（v2.4.0 R-07 7b）
+    Marp,
+    /// 文書の中の語（v3.4.0 R-05）
+    Word,
+    /// リンク・画像のパス（v3.5.0 R-09）
+    Path,
+    /// 絵文字の名前（v3.5.0 R-19）
+    Emoji,
+    /// クリップボードの履歴（v3.5.0 R-14）
+    Clipboard,
+}
+
+impl Completion {
+    /// 単語の補完の候補（v3.4.0 R-05）
+    pub(super) fn words(suggestion: Suggestion, line: usize) -> Self {
+        Self::of(CompletionKind::Word, suggestion, line)
+    }
+
+    pub(super) fn of(kind: CompletionKind, suggestion: Suggestion, line: usize) -> Self {
+        Self {
+            suggestion,
+            selected: 0,
+            line,
+            kind,
+        }
+    }
+
+    /// 候補を出した行
+    pub(super) fn line_of(&self) -> usize {
+        self.line
+    }
 }
 
 /// 候補を決め直すかの目印（本文の版・行・桁）
@@ -53,6 +91,38 @@ impl App {
             return;
         }
         self.completion_key = Some(key);
+        // **単語の補完を出していれば、打ち進めた語で絞り直す**（v3.4.0 R-05）
+        let previous_kind = self.completion.as_ref().map(|completion| completion.kind);
+        if previous_kind == Some(CompletionKind::Word) {
+            self.refine_word_completion();
+            return;
+        }
+        // リンクのパス・絵文字の名前（v3.5.0 R-09・R-19）。**Marp の指示より先に見る**
+        if self.completion_dismissed != Some(key)
+            && self.editor.rect.is_none()
+            && self.editor.preedit.is_none()
+        {
+            let follow = previous_kind == Some(CompletionKind::Path)
+                || std::mem::take(&mut self.aids.path_follow);
+            let found = self
+                .path_suggestion(follow)
+                .or_else(|| self.emoji_suggestion());
+            if let Some(mut found) = found {
+                // 同じ候補が残っていれば、選んでいたものを保つ
+                if let Some(old) = self.completion.as_ref() {
+                    if let Some(label) = old.suggestion.items.get(old.selected).map(|i| &i.label) {
+                        found.selected = found
+                            .suggestion
+                            .items
+                            .iter()
+                            .position(|item| &item.label == label)
+                            .unwrap_or(0);
+                    }
+                }
+                self.completion = Some(found);
+                return;
+            }
+        }
         let on = self.settings.marp_assist
             && !self.document.is_plain()
             && self.editor.anchor.is_none()
@@ -98,6 +168,7 @@ impl App {
                 suggestion,
                 selected,
                 line,
+                kind: CompletionKind::Marp,
             }
         });
     }
@@ -150,6 +221,10 @@ impl App {
         let range = start + completion.suggestion.from..start + completion.suggestion.to;
         if range.end > self.document.text().len_bytes() {
             return;
+        }
+        // フォルダーを選んだら、その中の候補を続けて出す（v3.5.0 R-09）
+        if completion.kind == CompletionKind::Path && item.insert.ends_with('/') {
+            self.aids.path_follow = true;
         }
         let removed = self.document.text().byte_slice(range.clone()).to_string();
         let end = range.start + item.insert.len();

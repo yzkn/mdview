@@ -38,6 +38,12 @@ pub struct Status {
     pub saved_bytes: Option<u64>,
     /// 読み取り専用か（v2.1.3）
     pub read_only: bool,
+    /// 選んでいる字数と行数（v3.4.0 R-08）
+    pub selection: Option<(usize, usize)>,
+    /// 状態の印（v3.4.0 R-08）
+    pub flags: Vec<&'static str>,
+    /// 文書全体の字数（v3.5.0 R-05。`{count}` に入れる形）
+    pub count: String,
 }
 
 impl Status {
@@ -54,6 +60,9 @@ impl Status {
             encoding: self.encoding.clone(),
             mode: self.mode,
             size: self.size(),
+            selection: self.selection,
+            flags: self.flags.clone(),
+            count: self.count.clone(),
         }
     }
 
@@ -148,6 +157,9 @@ mod tests {
             bytes: 2_048,
             saved_bytes: None,
             read_only: false,
+            selection: None,
+            flags: Vec::new(),
+            count: String::new(),
         }
     }
 
@@ -264,6 +276,32 @@ mod tests {
                 line_ending: LineEnding::Lf,
             }),
             "UTF-16LE / BOM あり / LF"
+        );
+    }
+
+    /// 選んだ字数・行数と状態の印を出す（v3.4.0 R-08）。**選んでいなければ何も足さない**
+    #[test]
+    fn the_selection_and_flags_are_shown() {
+        assert!(!status().line_text().contains("選択"));
+        let one = Status {
+            selection: Some((5, 1)),
+            ..status()
+        };
+        assert!(
+            one.line_text().contains("Col 3（5 字を選択）"),
+            "{}",
+            one.line_text()
+        );
+        let many = Status {
+            selection: Some((12, 3)),
+            flags: vec!["上書き", "● マクロを記録中"],
+            ..status()
+        };
+        let text = many.line_text();
+        assert!(text.contains("（12 字・3 行を選択）"), "{text}");
+        assert!(
+            text.contains("保存済み ・ 上書き ・ ● マクロを記録中 ・ Ln"),
+            "{text}"
         );
     }
 

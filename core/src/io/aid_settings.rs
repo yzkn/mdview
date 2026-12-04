@@ -1,0 +1,366 @@
+//! v3.5.0 で足した編集の手助けの設定（要件定義書 §2）。
+//!
+//! **鍵・型・既定・読み書きを、この表 1 つに書く**（[`aid_settings!`]）。項目を 1 つ足すたびに、構造体・既定値・
+//! 書き出し・読み込み・設定画面の変更・試験の口と 7 か所を書き足す作りを繰り返さないためである。
+//! 設定画面は [`AidSettings::KEYS`] と [`AidSettings::kind`] から部品を作り、値の変更は [`AidSettings::set`] 1 つで当てる
+
+use std::ops::RangeInclusive;
+
+/// 設定ファイルに書く値（文字との行き来）
+pub trait AidValue: Sized {
+    fn show(&self) -> String;
+    fn read(value: &str) -> Option<Self>;
+}
+
+impl AidValue for bool {
+    fn show(&self) -> String {
+        self.to_string()
+    }
+    fn read(value: &str) -> Option<Self> {
+        match value {
+            "true" => Some(true),
+            "false" => Some(false),
+            _ => None,
+        }
+    }
+}
+
+impl AidValue for u32 {
+    fn show(&self) -> String {
+        self.to_string()
+    }
+    fn read(value: &str) -> Option<Self> {
+        value.parse().ok()
+    }
+}
+
+/// 選ぶ値の型を作る。`値 = ("設定ファイルの字", "画面に出す名前")`
+macro_rules! choice {
+    ($(#[$meta:meta])* $name:ident { $($(#[$vmeta:meta])* $variant:ident = ($id:literal, $label:literal)),+ $(,)? }) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum $name {
+            $($(#[$vmeta])* $variant),+
+        }
+
+        impl $name {
+            pub const ALL: &'static [$name] = &[$($name::$variant),+];
+
+            /// 設定ファイルに書く字
+            pub fn id(self) -> &'static str {
+                match self {
+                    $($name::$variant => $id),+
+                }
+            }
+
+            /// 画面に出す名前
+            pub fn label(self) -> &'static str {
+                match self {
+                    $($name::$variant => $label),+
+                }
+            }
+
+            /// 選べる値（設定ファイルの字・名前）
+            pub const CHOICES: &'static [(&'static str, &'static str)] = &[$(($id, $label)),+];
+        }
+
+        impl AidValue for $name {
+            fn show(&self) -> String {
+                self.id().to_owned()
+            }
+            fn read(value: &str) -> Option<Self> {
+                $name::ALL.iter().copied().find(|choice| choice.id() == value)
+            }
+        }
+    };
+}
+
+choice! {
+    /// 選んだ文字と同じ所を塗る（R-03）
+    Occurrences {
+        Off = ("off", "塗らない"),
+        Selection = ("selection", "選んだとき"),
+        Word = ("word", "選んだときとキャレットのある語"),
+    }
+}
+
+choice! {
+    /// ステータスバーの字数（R-05）
+    StatusCount {
+        Off = ("off", "出さない"),
+        Chars = ("chars", "字数"),
+        Words = ("words", "字数と語数"),
+        Manuscript = ("manuscript", "字数と原稿用紙の枚数"),
+    }
+}
+
+choice! {
+    /// キャレットを画面のどこに保つか（R-11）
+    CaretScroll {
+        Edge = ("edge", "端で送る"),
+        Margin = ("margin", "上下に 3 行の余白を保つ"),
+        Center = ("center", "いつも真ん中（タイプライター）"),
+    }
+}
+
+choice! {
+    /// キャレットのある段落以外を薄くする（R-11）
+    DimParagraphs {
+        Off = ("off", "薄くしない"),
+        Focus = ("focus", "集中モードのときだけ"),
+        Always = ("always", "いつも"),
+    }
+}
+
+choice! {
+    /// リンクのパスを補う（R-09）
+    PathComplete {
+        Off = ("off", "補わない"),
+        Key = ("key", "Ctrl + Space のときだけ"),
+        Auto = ("auto", "打ったら出す"),
+    }
+}
+
+choice! {
+    /// 絵文字の名前を補う（R-19）
+    EmojiComplete {
+        Off = ("off", "補わない"),
+        Char = ("char", "絵文字の字を入れる"),
+        Shortcode = ("shortcode", "名前（:smile:）のまま入れる"),
+    }
+}
+
+choice! {
+    /// 字下げの字（R-20）
+    IndentStyle {
+        Auto = ("auto", "開いた文書から判定する"),
+        Tab = ("tab", "いつもタブ"),
+        Spaces = ("spaces", "いつも空白"),
+    }
+}
+
+choice! {
+    /// 保存するときに前の中身を残す（R-10）
+    Backup {
+        Off = ("off", "残さない"),
+        Beside = ("beside", "同じフォルダーに .bak"),
+        Folder = ("folder", "設定のフォルダーの backup に"),
+    }
+}
+
+choice! {
+    /// 編集中のファイルをほかのアプリから守る（R-18）
+    FileLock {
+        Off = ("off", "守らない"),
+        Edit = ("edit", "編集したら上書きを禁止"),
+        Write = ("write", "開いている間は上書きを禁止"),
+        All = ("all", "開いている間は読み書きとも禁止"),
+    }
+}
+
+/// 項目の種類（設定画面が部品を選ぶ）
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AidKind {
+    /// 入り切り
+    Flag,
+    /// 選ぶ（設定ファイルの字・名前）
+    Choice(&'static [(&'static str, &'static str)]),
+    /// 数（範囲）
+    Number(RangeInclusive<u32>),
+}
+
+/// 表から構造体・既定・鍵の一覧・読み書きを作る。
+///
+/// `鍵: 型 = 既定, 種類, "画面に出す名前"`。種類は `flag`・`choice`・`number(下限..=上限)`
+macro_rules! aid_settings {
+    ($( $(#[$meta:meta])* $key:ident : $ty:ty = $default:expr, $kind:ident $( ( $range:expr ) )?, $label:literal; )+) => {
+        /// v3.5.0 の手助けの設定（要件定義書 §2）
+        #[derive(Debug, Clone, PartialEq)]
+        pub struct AidSettings {
+            $( $(#[$meta])* pub $key: $ty, )+
+        }
+
+        impl Default for AidSettings {
+            fn default() -> Self {
+                Self { $( $key: $default, )+ }
+            }
+        }
+
+        impl AidSettings {
+            /// 鍵（設定ファイルの鍵と同じ。表の順）
+            pub const KEYS: &'static [&'static str] = &[$( stringify!($key) ),+];
+
+            /// 画面に出す名前
+            pub fn label(key: &str) -> Option<&'static str> {
+                match key {
+                    $( stringify!($key) => Some($label), )+
+                    _ => None,
+                }
+            }
+
+            /// 項目の種類
+            pub fn kind(key: &str) -> Option<AidKind> {
+                match key {
+                    $( stringify!($key) => Some(aid_settings!(@kind $ty, $kind $( ( $range ) )?)), )+
+                    _ => None,
+                }
+            }
+
+            /// 設定ファイルに書く値
+            pub fn get(&self, key: &str) -> Option<String> {
+                match key {
+                    $( stringify!($key) => Some(AidValue::show(&self.$key)), )+
+                    _ => None,
+                }
+            }
+
+            /// 値を入れる。**鍵が違う・読めない・範囲の外なら変えずに `false`**
+            pub fn set(&mut self, key: &str, value: &str) -> bool {
+                let value = value.trim().trim_matches('"');
+                match key {
+                    $( stringify!($key) => {
+                        let Some(read) = <$ty as AidValue>::read(value) else {
+                            return false;
+                        };
+                        if let Some(AidKind::Number(range)) = Self::kind(key) {
+                            let number: u32 = AidValue::read(value).unwrap_or(0);
+                            if !range.contains(&number) {
+                                return false;
+                            }
+                        }
+                        self.$key = read;
+                        true
+                    } )+
+                    _ => false,
+                }
+            }
+        }
+    };
+    (@kind $ty:ty, flag) => { AidKind::Flag };
+    (@kind $ty:ty, choice) => { AidKind::Choice(<$ty>::CHOICES) };
+    (@kind $ty:ty, number ( $range:expr )) => { AidKind::Number($range) };
+}
+
+aid_settings! {
+    // --- エディタ（表示） ---
+    /// 選んだ文字と同じ所を塗る（R-03）
+    highlight_occurrences: Occurrences = Occurrences::Selection, choice, "選んだ文字と同じ所を塗る";
+    /// ステータスバーの字数（R-05）
+    status_count: StatusCount = StatusCount::Chars, choice, "ステータスバーに出す字数";
+    /// 空白と改行を字数に入れない（R-05）
+    count_skip_spaces: bool = true, flag, "空白と改行を字数に入れない";
+    /// キャレットを画面のどこに保つか（R-11）
+    caret_scroll: CaretScroll = CaretScroll::Edge, choice, "キャレットを画面のどこに保つか";
+    /// キャレットのある段落以外を薄くする（R-11）
+    dim_paragraphs: DimParagraphs = DimParagraphs::Off, choice, "キャレットのある段落以外を薄くする";
+    /// 画面の外の見出しを上端に出す（R-12）
+    sticky_headings: bool = true, flag, "画面の外の見出しを上端に出す";
+    /// 上端に出す見出しの段の数（R-12）
+    sticky_headings_max: u32 = 3, number(1..=6), "上端に出す見出しの数";
+
+    // --- 編集補助（打鍵・貼り付け） ---
+    /// Enter で前の行の字下げを引き継ぐ（R-01）
+    auto_indent: bool = true, flag, "Enter で前の行の字下げを引き継ぐ";
+    /// 開き括弧の後ろでは 1 段深くする（R-01）
+    auto_indent_brackets: bool = true, flag, "開き括弧の後ろでは 1 段深くする";
+    /// Home で字下げの後ろと行頭を行き来する（R-02）
+    smart_home: bool = true, flag, "Home で字下げの後ろと行頭を行き来する";
+    /// 選択範囲を段落と見出しの節まで広げる（R-04）
+    expand_selection_blocks: bool = true, flag, "選択範囲を広げるときに段落と見出しの節まで広げる";
+    /// 行ごとのキャレットに分けたとき、各行の選んだ部分を選んだままにする（R-06）
+    split_lines_keep: bool = false, flag, "行ごとのキャレットに分けたとき、選んだ部分を選んだままにする";
+    /// HTML を Markdown に直して貼る（R-07）
+    paste_html: bool = true, flag, "HTML を Markdown に直して貼る";
+    /// HTML として写すときに見た目の指定（CSS）を付ける（R-08）
+    rich_copy_style: bool = true, flag, "HTML として写すときに見た目の指定（CSS）を付ける";
+    /// リンクのパスを補う（R-09）
+    path_complete: PathComplete = PathComplete::Auto, choice, "リンク・画像のパスを補う";
+    /// 段落を詰め直す桁（R-13）
+    reflow_column: u32 = 80, number(20..=400), "段落を詰め直す桁";
+    /// クリップボードの履歴を覚える（R-14）
+    clipboard_history: bool = true, flag, "切り取り・コピーしたものを履歴に覚える";
+    /// クリップボードの履歴の数（R-14）
+    clipboard_history_limit: u32 = 20, number(1..=100), "クリップボードの履歴の数";
+    /// 行の並べ替えで大文字小文字を区別しない（R-15）
+    sort_ignore_case: bool = false, flag, "行の並べ替えで大文字小文字を区別しない";
+    /// 絵文字の名前を補う（R-19）
+    emoji_complete: EmojiComplete = EmojiComplete::Char, choice, "絵文字の名前（:smile:）を補う";
+    /// 字下げの字（R-20）
+    indent_style: IndentStyle = IndentStyle::Auto, choice, "字下げの字";
+    /// 字下げの空白の数（R-20）
+    indent_size: u32 = 4, number(1..=8), "字下げの空白の数";
+
+    // --- ファイル ---
+    /// 保存するときに前の中身を残す（R-10）
+    backup: Backup = Backup::Off, choice, "保存するときに前の中身を残す";
+    /// 保存するたびに版を残す（R-10）
+    local_history: bool = true, flag, "保存するたびに版を残す（ローカル履歴）";
+    /// ローカル履歴に残す数（R-10）
+    local_history_limit: u32 = 30, number(1..=500), "ローカル履歴に残す数（ファイルごと）";
+    /// ローカル履歴に残すファイルの大きさの上限（KB。R-10）
+    local_history_max_kb: u32 = 1024, number(16..=102_400), "ローカル履歴に残すファイルの大きさの上限（KB）";
+    /// コピーを保存したら新しいウィンドウで開く（R-16）
+    save_copy_open: bool = false, flag, "コピーを保存したら新しいウィンドウで開く";
+    /// クリップボードと比べるときにクリップボードを左に出す（R-17）
+    clipboard_compare_left: bool = true, flag, "クリップボードと比べるときにクリップボードを左に出す";
+    /// 編集中のファイルをほかのアプリから守る（R-18）
+    file_lock: FileLock = FileLock::Off, choice, "編集中のファイルをほかのアプリから守る";
+}
+
+impl AidSettings {
+    /// 設定ファイルの行（表の順）
+    pub fn to_toml(&self) -> String {
+        let mut out = String::new();
+        for key in Self::KEYS {
+            let Some(value) = self.get(key) else {
+                continue;
+            };
+            match Self::kind(key) {
+                Some(AidKind::Choice(_)) => out.push_str(&format!("{key} = \"{value}\"\n")),
+                _ => out.push_str(&format!("{key} = {value}\n")),
+            }
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_key_round_trips_through_the_file_lines() {
+        let mut changed = AidSettings::default();
+        assert!(changed.set("caret_scroll", "center"));
+        assert!(changed.set("auto_indent", "false"));
+        assert!(changed.set("reflow_column", "72"));
+        assert!(changed.set("file_lock", "\"all\""));
+        let mut read = AidSettings::default();
+        for line in changed.to_toml().lines() {
+            let (key, value) = line.split_once('=').unwrap();
+            assert!(read.set(key.trim(), value), "{line}");
+        }
+        assert_eq!(read, changed);
+        assert_eq!(read.caret_scroll, CaretScroll::Center);
+        assert_eq!(read.file_lock, FileLock::All);
+    }
+
+    #[test]
+    fn bad_values_leave_the_default() {
+        let mut settings = AidSettings::default();
+        assert!(!settings.set("auto_indent", "maybe"));
+        assert!(!settings.set("reflow_column", "5"));
+        assert!(!settings.set("caret_scroll", "middle"));
+        assert!(!settings.set("no_such_key", "true"));
+        assert_eq!(settings, AidSettings::default());
+    }
+
+    #[test]
+    fn every_key_has_a_label_and_a_kind() {
+        for key in AidSettings::KEYS {
+            assert!(AidSettings::label(key).is_some(), "{key}");
+            assert!(AidSettings::kind(key).is_some(), "{key}");
+            assert!(AidSettings::default().get(key).is_some(), "{key}");
+        }
+    }
+}

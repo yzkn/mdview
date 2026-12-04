@@ -570,6 +570,8 @@ impl App {
 
     /// 結果を書く
     fn merge_write(&mut self, path: &Path) {
+        // 編集中の文書と同じファイルなら、ロックを外して書く（v3.5.0 R-18。出口で掛け直す）
+        self.release_lock_for(path);
         let Some(screen) = self.merge_screen.as_mut() else {
             return;
         };

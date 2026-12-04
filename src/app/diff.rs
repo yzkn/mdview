@@ -122,6 +122,20 @@ pub struct Pane {
 }
 
 impl Pane {
+    /// 読むだけの文字の面（v3.5.0 R-10 ローカル履歴の版・R-17 クリップボード）。保存できない
+    fn read_only(text: String, title: String) -> Self {
+        Self {
+            doc: Some(PaneDoc {
+                document: Document::from_text(text),
+                editor: EditorState::default(),
+                history: History::new(),
+                meta: DocumentMeta::untitled(),
+            }),
+            title,
+            saveable: false,
+        }
+    }
+
     fn own(file: LoadedFile, title: String) -> Self {
         let meta = DocumentMeta::opened(file.path, file.format);
         Self {
@@ -309,6 +323,8 @@ pub(super) fn route(message: &Message) -> Route {
         | Message::ReplaceOne
         | Message::ReplaceAll
         | Message::SearchFound { .. } => Route::Pane,
+        // 一般的なエディタに揃える手助け（v3.4.0）。本文を直す・動かすものは面へ、文書の外に関わるものは止める
+        Message::Aid(aid) => aid.route(),
         Message::File(FileCommand::Save) => Route::Save,
         Message::File(_)
         | Message::OpenBrowser
@@ -1483,6 +1499,42 @@ impl App {
     }
 
     /// 比べ直す。小さければその場で、大きければ裏の糸で
+    /// 読むだけの文字と編集中の文書を比べる画面を開く（v3.5.0 R-10・R-17）。`editing_left` なら編集中の文書を左に
+    pub(super) fn open_text_diff(
+        &mut self,
+        text: String,
+        title: String,
+        editing_left: bool,
+    ) -> Task<Message> {
+        if self.diff_screen.is_some() {
+            return Task::none();
+        }
+        let name = self
+            .meta
+            .path
+            .as_ref()
+            .and_then(|path| path.file_name())
+            .map_or_else(
+                || "無題".to_owned(),
+                |name| name.to_string_lossy().into_owned(),
+            );
+        let other = Pane::read_only(text, title);
+        let editing = Pane {
+            doc: None,
+            title: format!("{name}（編集中）"),
+            saveable: true,
+        };
+        let (left, right) = if editing_left {
+            (editing, other)
+        } else {
+            (other, editing)
+        };
+        let mut screen = DiffScreen::new(Kind::Saved, left, right, self.diff_options());
+        screen.layout = self.settings.diff_layout;
+        self.diff_screen = Some(screen);
+        self.diff_recompute()
+    }
+
     pub(super) fn diff_recompute(&mut self) -> Task<Message> {
         let Some(screen) = self.diff_screen.as_ref() else {
             return Task::none();
@@ -1644,7 +1696,17 @@ impl App {
             return Task::none();
         };
         let text = doc.document.text().to_string();
-        match crate::io::save(&path, &text, &doc.meta.format) {
+        let format = doc.meta.format.clone();
+        // 編集中の文書と同じファイルなら、ロックを外して書く（v3.5.0 R-18。出口で掛け直す）
+        self.release_lock_for(&path);
+        let Some(doc) = self
+            .diff_screen
+            .as_mut()
+            .and_then(|screen| screen.pane_mut(side).doc.as_mut())
+        else {
+            return Task::none();
+        };
+        match crate::io::save(&path, &text, &format) {
             Ok(()) => {
                 doc.meta.dirty = false;
                 self.notice = Some(super::notice::Notice::plain(format!(

@@ -336,6 +336,14 @@ pub enum Action {
     },
     /// 候補の一覧の何番目かを押した（v2.4.0 R-07 7b）
     PickCompletion(usize),
+    /// `Ctrl` + ホイールで拡大（`true`）・縮小した（v3.4.0 R-09）
+    Zoom(bool),
+    /// 選んだ文字をドラッグして落とした（v3.4.0 R-11）。`copy` なら動かさずに写す（`Ctrl`）
+    DragMove {
+        line: usize,
+        column: usize,
+        copy: bool,
+    },
 }
 
 /// IME から届く出来事（§4.5 の状態遷移）。
@@ -384,6 +392,48 @@ pub enum LineMark {
     /// もう片方にだけある（1 列に混ぜて出すときの、足された行）
     Other,
 }
+
+/// 行番号の欄の印（v3.4.0 R-12・R-14）。ブックマークの行と、保存してある元から変えた行（どちらも行の順）
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GutterMarks {
+    pub bookmarks: Vec<usize>,
+    pub changes: Vec<(usize, ChangeKind)>,
+}
+
+/// 保存してある元からの変わり方（v3.4.0 R-14）
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ChangeKind {
+    /// 足した行
+    Added,
+    /// 変えた行
+    Changed,
+    /// この行の前で行を消した
+    Deleted,
+}
+
+impl GutterMarks {
+    fn is_bookmarked(&self, line: usize) -> bool {
+        self.bookmarks.binary_search(&line).is_ok()
+    }
+
+    /// その行の変わり方（行の順に並んでいる前提で、二分探索で引く）
+    fn changes_at(&self, line: usize) -> impl Iterator<Item = ChangeKind> + '_ {
+        let start = self.changes.partition_point(|(at, _)| *at < line);
+        self.changes[start..]
+            .iter()
+            .take_while(move |(at, _)| *at == line)
+            .map(|(_, kind)| *kind)
+    }
+}
+
+/// ブックマークの地の色（v3.4.0 R-12）
+const BOOKMARK_COLOR: Color = Color::from_rgba(0.25, 0.55, 0.95, 0.35);
+/// 変えた行・足した行・消した所の印の色（v3.4.0 R-14。VS Code の色に近づけた）
+const CHANGED_COLOR: Color = Color::from_rgba(0.25, 0.55, 0.95, 0.9);
+const ADDED_COLOR: Color = Color::from_rgba(0.30, 0.70, 0.35, 0.9);
+const DELETED_COLOR: Color = Color::from_rgba(0.90, 0.30, 0.25, 0.9);
+/// `Ctrl` + ホイールで 1 段拡大するのに要る画素（タッチパッドの細かい送り。v3.4.0 R-09）
+const ZOOM_PIXELS: f32 = 60.0;
 
 /// 等幅・固定行高のエディタ。
 /// 打っている所の候補（v2.4.0 R-07 7b）。**キャレットの下に出す**（下に入らなければ上）
@@ -452,6 +502,34 @@ pub struct EditorView<'a> {
     guides: &'a [usize],
     /// Markdown の検査の指摘（v2.3.0 R-11。行の順）。波線を引く
     lint: &'a [crate::edit::lint::Diagnostic],
+    /// キャレットのある行を塗るか（v3.4.0 R-01）
+    current_line: bool,
+    /// 枠を引く括弧の組（バイト位置。v3.4.0 R-02）
+    brackets: Option<(usize, usize)>,
+    /// 行番号の欄の印（v3.4.0 R-12・R-14）
+    gutter_marks: Option<&'a GutterMarks>,
+    /// 上書きモード（v3.4.0 R-17）。キャレットを字の幅の箱で描く
+    overwrite: bool,
+    /// 選んだ文字をドラッグで動かせるか（v3.4.0 R-11）
+    drag_move: bool,
+    /// 選んだ文字と同じ所（v3.5.0 R-03。位置順）。検索の一致より薄く塗る
+    occurrences: &'a [Match],
+    /// キャレットを画面のどこに保つか（v3.5.0 R-11）
+    caret_scroll: CaretScroll,
+    /// 薄くしない行（いまの段落）と、薄くするのに重ねる地の色（v3.5.0 R-11）
+    dim: Option<(std::ops::Range<usize>, Color)>,
+}
+
+/// キャレットを画面のどこに保つか（v3.5.0 R-11）
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CaretScroll {
+    /// 端で送る（いままでと同じ）
+    #[default]
+    Edge,
+    /// 上下に決めた段の余白を保つ
+    Margin(usize),
+    /// いつも真ん中（タイプライター）
+    Center,
 }
 
 impl<'a> EditorView<'a> {
@@ -491,7 +569,237 @@ impl<'a> EditorView<'a> {
             guides: &[],
             lint: &[],
             completion: None,
+            current_line: false,
+            brackets: None,
+            gutter_marks: None,
+            overwrite: false,
+            drag_move: false,
+            occurrences: &[],
+            caret_scroll: CaretScroll::Edge,
+            dim: None,
         }
+    }
+
+    /// キャレットの送り方（v3.5.0 R-11）
+    pub fn caret_scroll(mut self, mode: CaretScroll) -> Self {
+        self.caret_scroll = mode;
+        self
+    }
+
+    /// `keep` の行のほかを薄くする（v3.5.0 R-11。`background` は編集画面の地の色）
+    pub fn dim_outside(mut self, keep: Option<std::ops::Range<usize>>, background: Color) -> Self {
+        self.dim = keep.map(|keep| (keep, background));
+        self
+    }
+
+    /// 選んだ文字と同じ所を塗る（v3.5.0 R-03）
+    pub fn occurrences(mut self, occurrences: &'a [Match]) -> Self {
+        self.occurrences = occurrences;
+        self
+    }
+
+    /// 編集を助ける描き方（v3.4.0 R-01 現在行・R-02 括弧・R-12 / R-14 行番号の欄の印・R-17 上書き）
+    pub fn aids(
+        mut self,
+        current_line: bool,
+        brackets: Option<(usize, usize)>,
+        gutter_marks: Option<&'a GutterMarks>,
+        overwrite: bool,
+    ) -> Self {
+        self.current_line = current_line;
+        self.brackets = brackets;
+        self.gutter_marks = gutter_marks;
+        self.overwrite = overwrite;
+        self
+    }
+
+    /// 選んだ文字をドラッグで動かせるようにする（v3.4.0 R-11）
+    pub fn drag_move(mut self, on: bool) -> Self {
+        self.drag_move = on;
+        self
+    }
+
+    /// 対応する括弧の枠を 1 行ぶん引く（v3.4.0 R-02）。**本文の下に敷く**
+    fn draw_brackets<Renderer>(
+        &self,
+        renderer: &mut Renderer,
+        rendered: &Rendered,
+        line: usize,
+        left: f32,
+        y: f32,
+        text_color: Color,
+    ) where
+        Renderer: text::Renderer<Font = iced::Font>,
+    {
+        let Some((first, second)) = self.brackets else {
+            return;
+        };
+        let rope = self.document.text();
+        if line >= rope.len_lines() {
+            return;
+        }
+        let line_start = rope.line_to_byte(line);
+        let content = &rendered.raw;
+        for at in [first, second] {
+            if at < line_start || at >= line_start + content.len() {
+                continue;
+            }
+            let from = at - line_start;
+            if !content.is_char_boundary(from) {
+                continue;
+            }
+            let Some(ch) = content[from..].chars().next() else {
+                continue;
+            };
+            let to = from + ch.len_utf8();
+            let x0 = column_offset::<Renderer>(
+                &rendered.text,
+                rendered.column_of_byte(from),
+                self.font,
+                self.text_size,
+                self.line_height,
+            );
+            let x1 = column_offset::<Renderer>(
+                &rendered.text,
+                rendered.column_of_byte(to),
+                self.font,
+                self.text_size,
+                self.line_height,
+            );
+            renderer.fill_quad(
+                renderer::Quad {
+                    bounds: Rectangle::new(
+                        Point::new(left + x0, y + 1.0),
+                        Size::new((x1 - x0).max(2.0), self.line_height - 2.0),
+                    ),
+                    border: iced::Border {
+                        color: Color {
+                            a: 0.7,
+                            ..text_color
+                        },
+                        width: 1.0,
+                        radius: 2.0.into(),
+                    },
+                    ..Default::default()
+                },
+                Color {
+                    a: 0.08,
+                    ..text_color
+                },
+            );
+        }
+    }
+
+    /// 上書きモードのキャレットの幅（v3.4.0 R-17）。**右の字の幅**。行末では半角 1 字ぶん
+    fn overwrite_width<Renderer>(&self) -> f32
+    where
+        Renderer: text::Renderer<Font = iced::Font>,
+    {
+        let rendered = Rendered::new(self.cursor_line_content(), self.tab_width);
+        let chars = rendered.raw.chars().count();
+        let column = self.state.cursor_column;
+        let x0 = column_offset::<Renderer>(
+            &rendered.text,
+            rendered.column_of_char(column),
+            self.font,
+            self.text_size,
+            self.line_height,
+        );
+        if column < chars {
+            let x1 = column_offset::<Renderer>(
+                &rendered.text,
+                rendered.column_of_char(column + 1),
+                self.font,
+                self.text_size,
+                self.line_height,
+            );
+            (x1 - x0).max(2.0)
+        } else {
+            measure_width::<Renderer>("0", self.font, self.text_size, self.line_height).max(2.0)
+        }
+    }
+
+    /// 行番号の欄の印を 1 行ぶん描く（v3.4.0 R-12・R-14）。**行番号より下に敷く**
+    fn draw_gutter_marks<Renderer>(
+        &self,
+        renderer: &mut Renderer,
+        marks: &GutterMarks,
+        line: usize,
+        left: f32,
+        y: f32,
+        gutter: f32,
+    ) where
+        Renderer: renderer::Renderer,
+    {
+        if marks.is_bookmarked(line) {
+            renderer.fill_quad(
+                renderer::Quad {
+                    bounds: Rectangle::new(
+                        Point::new(left + 1.0, y + 2.0),
+                        Size::new((gutter - 6.0).max(4.0), self.line_height - 4.0),
+                    ),
+                    border: iced::Border {
+                        radius: 3.0.into(),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                BOOKMARK_COLOR,
+            );
+        }
+        for kind in marks.changes_at(line) {
+            let (bounds, color) = match kind {
+                // 足した・変えた行は、行番号の右に縦の帯
+                ChangeKind::Added | ChangeKind::Changed => (
+                    Rectangle::new(
+                        Point::new(left + gutter - 4.0, y),
+                        Size::new(3.0, self.line_height),
+                    ),
+                    if kind == ChangeKind::Added {
+                        ADDED_COLOR
+                    } else {
+                        CHANGED_COLOR
+                    },
+                ),
+                // 消した所は、その行の上端に短い横の帯
+                ChangeKind::Deleted => (
+                    Rectangle::new(
+                        Point::new(left + gutter - 8.0, y - 1.0),
+                        Size::new(7.0, 3.0),
+                    ),
+                    DELETED_COLOR,
+                ),
+            };
+            renderer.fill_quad(
+                renderer::Quad {
+                    bounds,
+                    ..Default::default()
+                },
+                color,
+            );
+        }
+    }
+
+    /// 行・桁のバイト位置（v3.4.0 R-11。押した所が選択の中かを見る）
+    fn byte_of(&self, line: usize, column: usize) -> usize {
+        let rope = self.document.text();
+        rope.try_line_to_byte(line)
+            .unwrap_or(rope.len_bytes())
+            .saturating_add(byte_of_column(&self.line_content(line), column))
+    }
+
+    /// 押した所が、いまの選択（1 つだけ）の中か（v3.4.0 R-11）。**端は外**（端を押すのは普通のクリック）
+    fn inside_selection(&self, line: usize, column: usize) -> bool {
+        if !self.drag_move || !self.state.extra.is_empty() || self.state.rect.is_some() {
+            return false;
+        }
+        let Some(anchor) = self.state.anchor else {
+            return false;
+        };
+        let caret = self.byte_of(self.state.cursor_line, self.state.cursor_column);
+        let (start, end) = (anchor.min(caret), anchor.max(caret));
+        let at = self.byte_of(line, column);
+        start < at && at < end
     }
 
     /// 打っている所の候補を出す（v2.4.0 R-07 7b）
@@ -2278,7 +2586,54 @@ impl<'a> EditorView<'a> {
     ) where
         Renderer: text::Renderer<Font = iced::Font>,
     {
-        if self.matches.is_empty() {
+        let color_of = |found: &Match| {
+            if self.current_match == Some(*found) {
+                self.match_colors.1.unwrap_or(CURRENT_MATCH)
+            } else {
+                self.match_colors
+                    .0
+                    .unwrap_or_else(|| match_color(text_color))
+            }
+        };
+        self.fill_ranges::<Renderer>(renderer, rendered, line, left, y, self.matches, color_of);
+    }
+
+    /// 選んだ文字と同じ所を 1 行ぶん塗る（v3.5.0 R-03）。**検索の一致より薄く、その下に敷く**
+    fn draw_occurrences<Renderer>(
+        &self,
+        renderer: &mut Renderer,
+        rendered: &Rendered,
+        line: usize,
+        left: f32,
+        y: f32,
+        text_color: Color,
+    ) where
+        Renderer: text::Renderer<Font = iced::Font>,
+    {
+        let color = Color {
+            a: 0.10,
+            ..text_color
+        };
+        self.fill_ranges::<Renderer>(renderer, rendered, line, left, y, self.occurrences, |_| {
+            color
+        });
+    }
+
+    /// 位置順に並んだ範囲のうち、行に掛かるものを塗る（検索の一致・同じ所の強調）
+    #[allow(clippy::too_many_arguments)]
+    fn fill_ranges<Renderer>(
+        &self,
+        renderer: &mut Renderer,
+        rendered: &Rendered,
+        line: usize,
+        left: f32,
+        y: f32,
+        ranges: &[Match],
+        color_of: impl Fn(&Match) -> Color,
+    ) where
+        Renderer: text::Renderer<Font = iced::Font>,
+    {
+        if ranges.is_empty() {
             return;
         }
         let rope = self.document.text();
@@ -2290,9 +2645,9 @@ impl<'a> EditorView<'a> {
         let line_end = line_start + content.len();
 
         // 行の先頭より後ろで終わる最初の一致から見る
-        let first = self.matches.partition_point(|m| m.end <= line_start);
+        let first = ranges.partition_point(|m| m.end <= line_start);
 
-        for found in &self.matches[first..] {
+        for found in &ranges[first..] {
             if found.start >= line_end {
                 break;
             }
@@ -2324,13 +2679,7 @@ impl<'a> EditorView<'a> {
                 self.line_height,
             );
 
-            let color = if self.current_match == Some(*found) {
-                self.match_colors.1.unwrap_or(CURRENT_MATCH)
-            } else {
-                self.match_colors
-                    .0
-                    .unwrap_or_else(|| match_color(text_color))
-            };
+            let color = color_of(found);
             renderer.fill_quad(
                 renderer::Quad {
                     bounds: Rectangle::new(
@@ -2438,13 +2787,30 @@ impl<'a> EditorView<'a> {
         let first = self.top_row();
         let line = self.caret_row();
 
-        let to = if line < first {
-            line
-        } else if line >= first + rows {
-            // 最下行がちょうど見える位置まで送る
-            line + 1 - rows
-        } else {
-            return None;
+        let to = match self.caret_scroll {
+            CaretScroll::Edge => {
+                if line < first {
+                    line
+                } else if line >= first + rows {
+                    // 最下行がちょうど見える位置まで送る
+                    line + 1 - rows
+                } else {
+                    return None;
+                }
+            }
+            // 上下に余白を保つ（v3.5.0 R-11）。画面が低ければ余白を減らす
+            CaretScroll::Margin(margin) => {
+                let margin = margin.min(rows.saturating_sub(1) / 2);
+                if line < first + margin {
+                    line.saturating_sub(margin)
+                } else if line + margin >= first + rows {
+                    line + margin + 1 - rows
+                } else {
+                    return None;
+                }
+            }
+            // いつも真ん中（v3.5.0 R-11）
+            CaretScroll::Center => line.saturating_sub(rows / 2),
         };
         let to = self.position_of_row(to);
         (to != (self.state.top_line, self.top_segment())).then_some(to)
@@ -2602,6 +2968,12 @@ struct State {
     /// 続けて押した回数（2 で語、3 で行）
     clicks: u8,
     last_click: Option<std::time::Instant>,
+    /// 選んだ文字の中を押した所（v3.4.0 R-11）。動かせばドラッグ移動、動かさずに離せばクリック
+    drag_press: Option<(usize, usize)>,
+    /// ドラッグ移動で落とす所（動かし始めてから）
+    drag_target: Option<(usize, usize)>,
+    /// `Ctrl` + ホイールの端数（画素。v3.4.0 R-09）
+    zoom_carry: f32,
 }
 
 /// つまみを掴んでいる間の控え。
@@ -2768,6 +3140,11 @@ where
                     // ここで動かすと、見出しへ飛ぶ前に 1 行動いてしまう
                     keyboard::Key::Named(Named::ArrowDown | Named::ArrowUp)
                         if modifiers.command() => {}
+                    // **`Alt` 付きの矢印は割り当てへ譲る**（v3.4.0 R-07 行の移動・R-13 戻る・進む、
+                    // v2.5.0 の見出しの段と節の移動）。ここで動かすと、操作の前にキャレットが動く
+                    keyboard::Key::Named(
+                        Named::ArrowDown | Named::ArrowUp | Named::ArrowLeft | Named::ArrowRight,
+                    ) if modifiers.alt() => {}
                     keyboard::Key::Named(Named::ArrowDown) => {
                         shell.publish((self.on_action)(Action::Move {
                             movement: CursorMove::Down,
@@ -2922,6 +3299,24 @@ where
                     return;
                 }
 
+                // **選んだ文字の中を押したら、動かすまで待つ**（v3.4.0 R-11）。
+                // 続けて押した（ダブルクリック）ときは、いままでどおり語・行を選ぶ
+                if !modifiers.shift() && self.inside_selection(line, column) {
+                    let state = tree.state.downcast_mut::<State>();
+                    let now = std::time::Instant::now();
+                    let quick = state
+                        .last_click
+                        .is_some_and(|last| now.duration_since(last) < MULTI_CLICK);
+                    if !quick {
+                        state.clicks = 1;
+                        state.last_click = Some(now);
+                        state.drag_press = Some((line, column));
+                        state.drag_target = None;
+                        shell.capture_event();
+                        return;
+                    }
+                }
+
                 let clicks = {
                     let state = tree.state.downcast_mut::<State>();
                     state.dragging = true;
@@ -2956,6 +3351,21 @@ where
                     shell.capture_event();
                     return;
                 }
+                // ドラッグ移動（v3.4.0 R-11）。落とす所を覚えて描き直す
+                if tree.state.downcast_ref::<State>().drag_press.is_some() {
+                    if let Some(point) = cursor.position_in(bounds) {
+                        let row = (point.y / self.line_height).floor().max(0.0) as usize;
+                        let (line, segment) = self.position_at_row(row);
+                        let column = self.column_at_point::<Renderer>(line, segment, point.x);
+                        let state = tree.state.downcast_mut::<State>();
+                        if state.drag_target.is_some() || state.drag_press != Some((line, column)) {
+                            state.drag_target = Some((line, column));
+                        }
+                        shell.request_redraw();
+                    }
+                    shell.capture_event();
+                    return;
+                }
                 if !tree.state.downcast_ref::<State>().dragging {
                     return;
                 }
@@ -2981,6 +3391,22 @@ where
                 let state = tree.state.downcast_mut::<State>();
                 state.dragging = false;
                 state.bar = None;
+                // ドラッグ移動（v3.4.0 R-11）。**動かさずに離したら、押した所へキャレットを置く**
+                if let Some((line, column)) = state.drag_press.take() {
+                    let action = match state.drag_target.take() {
+                        Some((line, column)) => Action::DragMove {
+                            line,
+                            column,
+                            copy: modifiers.command(),
+                        },
+                        None => Action::Move {
+                            movement: CursorMove::To { line, column },
+                            select: false,
+                        },
+                    };
+                    shell.publish((self.on_action)(action));
+                    shell.capture_event();
+                }
             }
 
             // --- 右クリックでメニューを出す ---
@@ -3000,6 +3426,15 @@ where
             // --- ホイールスクロール（可視行だけ動かす） ---
             Event::Mouse(mouse::Event::WheelScrolled { delta }) => {
                 if !cursor.is_over(bounds) {
+                    return;
+                }
+                // **`Ctrl` 付きは拡大・縮小**（v3.4.0 R-09）。巻き上げない
+                if modifiers.command() {
+                    let state = tree.state.downcast_mut::<State>();
+                    if let Some(up) = zoom_step(delta, &mut state.zoom_carry) {
+                        shell.publish((self.on_action)(Action::Zoom(up)));
+                    }
+                    shell.capture_event();
                     return;
                 }
                 let (lines, sideways) = wheel_scroll(delta, self.line_height, modifiers.shift());
@@ -3085,7 +3520,7 @@ where
 
     fn draw(
         &self,
-        _tree: &widget::Tree,
+        tree: &widget::Tree,
         renderer: &mut Renderer,
         _theme: &Theme,
         style: &renderer::Style,
@@ -3131,6 +3566,10 @@ where
                         text::Alignment::Right,
                         &own_clip,
                     );
+                    // ブックマーク・変えた行の印（v3.4.0 R-12・R-14）
+                    if let Some(marks) = self.gutter_marks {
+                        self.draw_gutter_marks(renderer, marks, line_index, bounds.x, y, gutter);
+                    }
                     // **見出しの行に開閉の印**（R-20）。畳んでいれば右向き
                     if self.is_heading_line(line_index) {
                         let middle = y + self.line_height / 2.0;
@@ -3263,6 +3702,27 @@ where
                     height: 0.0,
                     ..text_clip
                 });
+                // キャレットのある行の地（v3.4.0 R-01）。**行の幅いっぱいに、ほかのどれよりも下に敷く**
+                if self.current_line
+                    && line_index == self.state.cursor_line
+                    && self.state.anchor.is_none()
+                    && self.diff.is_none()
+                {
+                    renderer.fill_quad(
+                        renderer::Quad {
+                            bounds: Rectangle {
+                                y,
+                                height: self.line_height,
+                                ..text_clip
+                            },
+                            ..Default::default()
+                        },
+                        Color {
+                            a: 0.06,
+                            ..text_color
+                        },
+                    );
+                }
                 renderer.with_layer(row_clip, |renderer| {
                     // 行の中で違う部分（v2.3.0 R-02 b）。**選択より下に敷く**
                     self.draw_inline_diff::<Renderer>(renderer, &rendered, line_index, left, y);
@@ -3286,8 +3746,16 @@ where
 
                     // 目 grep（v2.3.0 R-05）。検索の一致より下に敷く
                     self.draw_eye_marks::<Renderer>(renderer, &rendered, left, y);
+                    // 選んだ文字と同じ所（v3.5.0 R-03）。検索の一致より下に敷く
+                    self.draw_occurrences::<Renderer>(
+                        renderer, &rendered, line_index, left, y, text_color,
+                    );
                     // 検索の一致（§15.5）。**本文の下へ敷く**
                     self.draw_matches::<Renderer>(
+                        renderer, &rendered, line_index, left, y, text_color,
+                    );
+                    // 対応する括弧の枠（v3.4.0 R-02）
+                    self.draw_brackets::<Renderer>(
                         renderer, &rendered, line_index, left, y, text_color,
                     );
 
@@ -3385,16 +3853,47 @@ where
                 && drawn.contains(&(self.state.cursor_line, self.caret_segment()))
             {
                 let (x, y) = self.caret_position::<Renderer>(bounds);
+                // **上書きモードは右の字の幅の箱**（v3.4.0 R-17）。変換中は普通の縦線
+                let (width, color) = if self.overwrite && self.state.preedit.is_none() {
+                    (
+                        self.overwrite_width::<Renderer>(),
+                        Color {
+                            a: 0.45,
+                            ..text_color
+                        },
+                    )
+                } else {
+                    (2.0, text_color)
+                };
                 renderer.fill_quad(
                     renderer::Quad {
                         bounds: Rectangle::new(
                             Point::new(x, y + 1.0),
-                            Size::new(2.0, self.line_height - 2.0),
+                            Size::new(width, self.line_height - 2.0),
                         ),
                         ..Default::default()
                     },
-                    text_color,
+                    color,
                 );
+            }
+            // ドラッグ移動で落とす所（v3.4.0 R-11）。点滅させずに描く
+            if let Some((line, column)) = tree.state.downcast_ref::<State>().drag_target {
+                let content = self.line_content(line);
+                let segment = self.segment_of(line, column, content.clone());
+                if drawn.contains(&(line, segment)) {
+                    let (x, y) =
+                        self.caret_point::<Renderer>(bounds, line, column, content, segment);
+                    renderer.fill_quad(
+                        renderer::Quad {
+                            bounds: Rectangle::new(
+                                Point::new(x, y + 1.0),
+                                Size::new(2.0, self.line_height - 2.0),
+                            ),
+                            ..Default::default()
+                        },
+                        CHANGED_COLOR,
+                    );
+                }
             }
             // 追加のキャレット（v3 R-11）。**画面に出ている行のものだけ**測る
             if self.state.caret_visible && !self.state.extra.is_empty() {
@@ -3429,6 +3928,33 @@ where
                 }
             }
         });
+
+        // いまの段落のほかを薄くする（v3.5.0 R-11）。**地の色を重ねる**（記法の色も同じだけ薄まる）
+        if let Some((keep, background)) = &self.dim {
+            renderer.with_layer(text_clip, |renderer| {
+                let veil = Color {
+                    a: 0.6,
+                    ..*background
+                };
+                for (row, &(line_index, _)) in drawn.iter().enumerate() {
+                    if keep.contains(&line_index) {
+                        continue;
+                    }
+                    let y = bounds.y + row as f32 * self.line_height;
+                    renderer.fill_quad(
+                        renderer::Quad {
+                            bounds: Rectangle {
+                                y,
+                                height: self.line_height,
+                                ..text_clip
+                            },
+                            ..Default::default()
+                        },
+                        veil,
+                    );
+                }
+            });
+        }
 
         // **長い行があることを右端で示す**（DD-01）。
         // 折り返さない代わりの目印で、**右向きの三角**で「続きがある」と示す。
@@ -3509,6 +4035,10 @@ where
         if tree.state.downcast_ref::<State>().bar.is_some() {
             return mouse::Interaction::Grabbing;
         }
+        // 選んだ文字を動かしている間（v3.4.0 R-11）
+        if tree.state.downcast_ref::<State>().drag_target.is_some() {
+            return mouse::Interaction::Grabbing;
+        }
         if !cursor.is_over(bounds) {
             return mouse::Interaction::None;
         }
@@ -3517,6 +4047,25 @@ where
             return mouse::Interaction::Grab;
         }
         mouse::Interaction::Text
+    }
+}
+
+/// `Ctrl` + ホイールの 1 回ぶん（v3.4.0 R-09）。拡大なら `Some(true)`。
+///
+/// **ノッチは 1 回で 1 段、画素（タッチパッド）は [`ZOOM_PIXELS`] ためて 1 段。** 画素のまま 1 回で
+/// 1 段にすると、1 回の操作で何十段も変わる
+pub fn zoom_step(delta: &mouse::ScrollDelta, carry: &mut f32) -> Option<bool> {
+    match delta {
+        mouse::ScrollDelta::Lines { y, .. } => (*y != 0.0).then_some(*y > 0.0),
+        mouse::ScrollDelta::Pixels { y, .. } => {
+            *carry += *y;
+            if carry.abs() < ZOOM_PIXELS {
+                return None;
+            }
+            let up = *carry > 0.0;
+            *carry = 0.0;
+            Some(up)
+        }
     }
 }
 

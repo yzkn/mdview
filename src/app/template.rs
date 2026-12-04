@@ -20,6 +20,9 @@
 //! |`{encoding}`|文字コード・BOM・改行|
 //! |`{mode}`|表示モード（Edit / Preview / Split）|
 //! |`{size}`|文書の大きさ|
+//! |`{selection}`|選んでいれば `（12 字・3 行を選択）`（前の空白も含む。v3.4.0 R-08）|
+//! |`{flags}`|上書きモード・マクロの記録中なら ` ・ 上書き` など（v3.4.0 R-08）|
+//! |`{count}`|文書全体の字数（` ・ 1,234 字` など。前の区切りも含む。設定で中身を選ぶ。v3.5.0 R-05）|
 //! |`{app}` `{version}`|`mdview`・版数|
 //! |`{date}` `{date:書式}`|今日の日付。既定は `yyyy/mm/dd`|
 //! |`{time}` `{time:書式}`|いまの時刻。既定は `hh:mm`|
@@ -46,7 +49,7 @@ pub const DEFAULT_STATUS: &str = crate::io::settings::DEFAULT_STATUS_FORMAT;
 /// 設定画面に出す、使える口の一覧。
 pub const HELP: &str =
     "使える口: {name} {path} {folder} {stem} {ext} {type} {dirty} {readonly} {state} \
-{line} {col} {lines} {encoding} {mode} {size} {app} {version} {date} {date:yyyy-mm-dd ddd} \
+{line} {col} {lines} {selection} {flags} {count} {encoding} {mode} {size} {app} {version} {date} {date:yyyy-mm-dd ddd} \
 {time} {time:hh:mm:ss}。{date} の mm は月、{time} の mm は分。";
 
 /// 差し込む値の一式。
@@ -63,6 +66,12 @@ pub struct Fields<'a> {
     pub encoding: String,
     pub mode: &'static str,
     pub size: String,
+    /// 選んでいる字数と行数（v3.4.0 R-08）。選んでいなければ `None`
+    pub selection: Option<(usize, usize)>,
+    /// 状態の印（上書きモード・マクロの記録中。v3.4.0 R-08）
+    pub flags: Vec<&'static str>,
+    /// 文書全体の字数（v3.5.0 R-05）。出さないなら空
+    pub count: String,
 }
 
 impl Fields<'_> {
@@ -119,6 +128,17 @@ impl Fields<'_> {
             "encoding" => self.encoding.clone(),
             "mode" => self.mode.to_owned(),
             "size" => self.size.clone(),
+            "selection" => match self.selection {
+                Some((chars, lines)) if lines > 1 => format!("（{chars} 字・{lines} 行を選択）"),
+                Some((chars, _)) => format!("（{chars} 字を選択）"),
+                None => String::new(),
+            },
+            "flags" => self
+                .flags
+                .iter()
+                .map(|flag| format!(" ・ {flag}"))
+                .collect(),
+            "count" => self.count.clone(),
             "app" => super::APP_NAME.to_owned(),
             "version" => mdview_core::DISPLAY_VERSION.to_owned(),
             _ => return None,
@@ -317,6 +337,9 @@ mod tests {
             encoding: "UTF-8 / BOM なし / LF".to_owned(),
             mode: "Split",
             size: "2.0 KB".to_owned(),
+            selection: None,
+            flags: Vec::new(),
+            count: String::new(),
         }
     }
 

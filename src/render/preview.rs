@@ -102,6 +102,8 @@ pub const BASE_SIZE: f32 = 15.0;
 pub enum PreviewAction {
     /// スクロールした（文書 Y の増分）
     Scrolled(f32),
+    /// `Ctrl` + ホイールで拡大（`true`）・縮小した（v3.4.0 R-09）
+    Zoom(bool),
     /// レイアウトで得た高さ。**アンカーは変えない**（§3.7 のステップ 4）
     Measured {
         /// 可視範囲で見つかった埋め込みの描画依頼。**アプリ層が投げる**
@@ -380,6 +382,8 @@ struct State {
     copied: Option<(usize, std::time::Instant)>,
     /// 小窓を開いている図・数式の、いまの原文が描けていればその中身（v2.5.1 R-01）
     figure_drawn: Option<String>,
+    /// `Ctrl` + ホイールの端数（画素。v3.4.0 R-09）
+    zoom_carry: f32,
 }
 
 impl Default for State {
@@ -398,6 +402,7 @@ impl Default for State {
             hover_figure: None,
             hover_code: None,
             copied: None,
+            zoom_carry: 0.0,
             figure_drawn: None,
         }
     }
@@ -1746,6 +1751,15 @@ where
                             let step = if *y < 0.0 { 1 } else { -1 };
                             shell.publish((self.on_action)(PreviewAction::PresentStep(step)));
                         }
+                    }
+                    shell.capture_event();
+                    return;
+                }
+                // **`Ctrl` 付きは拡大・縮小**（v3.4.0 R-09）。エディタと同じ刻み
+                if tree.state.downcast_ref::<State>().modifiers.control() {
+                    let state = tree.state.downcast_mut::<State>();
+                    if let Some(up) = super::editor::zoom_step(delta, &mut state.zoom_carry) {
+                        shell.publish((self.on_action)(PreviewAction::Zoom(up)));
                     }
                     shell.capture_event();
                     return;

@@ -115,6 +115,10 @@ mod structure;
 mod table;
 mod tidy;
 mod url_open;
+// 一般的なエディタに揃える編集の手助け（v3.4.0）
+pub mod aids;
+// 設定画面の v3.5.0 の手助けの項目
+mod aid_settings_view;
 mod wysiwyg;
 // 目次を作る・見出しに番号を振る（v2.3.0 R-10）
 mod doc_toc;
@@ -471,6 +475,8 @@ pub struct App {
     lint: lint_view::LintState,
     /// スニペットの入力位置を移っている最中（v2.3.0 R-08）
     snippet_session: Option<snippets::Session>,
+    /// 編集の手助けの状態（v3.4.0。括弧の強調・自動で閉じた印・検索の履歴など）
+    aids: aids::AidState,
     /// スニペットの一覧の欄（絞り込みの文字。出していなければ `None`）
     snippet_picker: Option<String>,
     /// コマンドパレットの絞り込みの文字（開いているときだけ。v2.4.0 R-02）
@@ -849,6 +855,9 @@ fn closes_menu(message: &Message) -> bool {
             | Message::ClipboardImage(_)
             | Message::PlaceWindow { .. }
             | Message::Noop
+            // 裏で数え終わった・比べ終わった知らせ（v3.5.0 R-08 の字数・変更の印）。
+            // 打った直後にメニューを開くと、後から届いて閉じてしまう（GUI 試験で見つかった）
+            | Message::Aid(aids::Aid::Counts { .. } | aids::Aid::ChangeMarks { .. })
             // **エディタが自分から出すもの**（利用者の操作ではない）。
             // IME の開閉は、Linux（X11）では入力の受け口が変わるたびに届く。
             // キャレットへの追従は再描画のたびに出得る。これで閉じると、
@@ -1154,6 +1163,7 @@ impl App {
                 egg: egg::EggState::default(),
                 patch_choice: None,
                 snippet_session: None,
+                aids: aids::AidState::default(),
                 // **起動では読まない**（起動を遅らせない）。窓を出す仕事と並べて裏の糸で読み、届いたら差し替える
                 plugins: plugins::Plugins::default(),
                 plugin_host: None,
@@ -1671,6 +1681,18 @@ impl App {
             toggle(".*", self.search.use_regex, Message::ToggleRegex),
             // 単語単位（v3 R-09。`Alt + W`）
             toggle("単語", self.search.whole_word, Message::ToggleWholeWord),
+            // 選んだ範囲の中で探す（v3.4.0 R-03）
+            toggle(
+                "範囲",
+                self.search.scope.is_some(),
+                aids::AidCommand::SearchInSelection.message()
+            ),
+            // 一致の一覧（v3.4.0 R-16）
+            toggle(
+                "一覧",
+                self.aids.match_list,
+                aids::AidCommand::MatchList.message()
+            ),
             toggle("置換", self.search.replacing, Message::ToggleReplace),
             button(text("閉じる").size(12))
                 .padding([4, 10])
@@ -1679,8 +1701,13 @@ impl App {
         .spacing(8)
         .align_y(iced::Alignment::Center);
 
+        // 一致の一覧（v3.4.0 R-16）は検索の欄の下に出す
+        let list = self.match_list_view();
         if !self.search.replacing {
-            return find.into();
+            return match list {
+                Some(list) => column![find, list].spacing(6).into(),
+                None => find.into(),
+            };
         }
 
         let can_replace = !self.search.matches.is_empty() && self.search.error.is_none();
@@ -1695,6 +1722,8 @@ impl App {
             find,
             row![
                 fluent::text_input("置換後", &self.search.replacement)
+                    // ↑ / ↓ で履歴をたどる欄を見分ける（v3.4.0 R-04）
+                    .id(aids::replace_input_id())
                     .on_input(Message::ReplaceInput)
                     .on_submit(Message::ReplaceOne)
                     .size(13)
@@ -1712,6 +1741,7 @@ impl App {
             .spacing(8)
             .align_y(iced::Alignment::Center),
         ]
+        .push(list)
         .spacing(6)
         .into()
     }
@@ -1790,6 +1820,7 @@ impl App {
 
     fn menu_context(&self) -> menu::Context<'_> {
         menu::Context {
+            aids: self.aid_menu(),
             mode: self.mode,
             toc_visible: self.settings.toc_visible,
             scroll_sync: self.settings.scroll_sync,
@@ -1907,6 +1938,9 @@ impl App {
             bytes: self.document.text().len_bytes(),
             saved_bytes: self.saved_bytes,
             read_only: self.read_only,
+            selection: self.selection_size(),
+            flags: self.status_flags(),
+            count: self.status_count(),
         }
     }
 
@@ -2129,7 +2163,10 @@ impl App {
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        // キーボードマクロ（v3.4.0 R-19）。**利用者の操作 1 つにつき、最初に出会った覚えるものを 1 つ覚える**
+        self.macro_enter(&message);
         let task = self.update_inner(message);
+        self.macro_leave();
         // 目 grep の一覧が変わっていたら、探すものを作り直す（v2.3.0 R-05）
         self.refresh_eye();
         // 書き換えていたら検査し直す（v2.3.0 R-11）
@@ -2206,7 +2243,10 @@ impl App {
         {
             return Task::none();
         }
+        // 遠くへ飛んだら元の位置を移動の履歴に積む（v3.4.0 R-13）
+        let origin = self.jump_origin(&message);
         let task = self.handle(message);
+        self.note_jump(origin);
         // 外から比べ方が変わっていたら、出している diff の画面へ移す（v2.3.0 R-02）
         let task = if std::mem::take(&mut self.diff_resync) {
             Task::batch([task, self.sync_diff_options()])
@@ -2221,6 +2261,8 @@ impl App {
         self.sync_deck();
         // Marp の指示の候補（v2.4.0 R-07 7b）
         self.sync_completion();
+        // 括弧の強調・自動で閉じた印（v3.4.0 R-02・R-06）
+        self.sync_aids();
         // WYSIWYG に入れない文書になったら（大きいファイルを開いた・テキストとして読んだ）、分割に戻す（v2.5.0 R-01）
         self.guard_wysiwyg();
         // 触った表の桁をそろえる・図の小窓を開く（v2.5.1 R-01）。キャレットの行き先は出口で見る
@@ -2461,6 +2503,8 @@ impl App {
             Message::InsertStamp(stamp) => self.insert(&stamp.now()),
             Message::Plugin(message) => return self.plugin_message(message),
             Message::MatchBracket => self.match_bracket(),
+            // 一般的なエディタに揃える手助け（v3.4.0）
+            Message::Aid(aid) => return self.aid(aid),
             Message::OpenGoto => {
                 self.goto = Some(String::new());
                 return iced::advanced::widget::operate(
@@ -2512,6 +2556,10 @@ impl App {
                 // 外の変更（R-21）と自動保存（R-22）も同じ刻みで見る
                 let watch = self.poll_external();
                 let save = self.flush_autosave();
+                // 変えた行の印を比べ直す（v3.4.0 R-14。打鍵が止まってから裏で）
+                let marks = self.poll_change_marks();
+                // 文書全体の字数（v3.5.0 R-05。打鍵が止まってから裏で）
+                let counts = self.poll_counts();
                 // **届いた図を取り込む。** 取り込むと高さが変わりうるので、
                 // 次の描画でレイアウトし直される（§16.5 の置き換え）
                 if !self.embeds.poll().is_empty() {
@@ -2525,7 +2573,7 @@ impl App {
                 self.refresh_saved_bytes();
                 // diff の面は、打鍵を受けている面だけ点滅させる（v2.3.0 R-02）
                 self.diff_blink();
-                return Task::batch([watch, save]);
+                return Task::batch([watch, save, marks, counts]);
             }
             Message::BenchTick => return self.bench_tick(),
             Message::Diff(message) => return self.diff_message(message),
@@ -2736,6 +2784,7 @@ impl App {
             // **`Shift` なら前の一致へ**（§10.40）
             Message::SearchSubmit => {
                 self.search_focused = true;
+                self.remember_search();
                 self.search.advance(!self.modifiers.shift());
                 self.jump_to_match();
             }
@@ -2768,11 +2817,13 @@ impl App {
                 // **触ったら焦点はこちら。** 本文を inert にして二重入力を防ぐ
                 self.search_focused = true;
                 self.search.query = query;
+                self.reset_history_cursor();
                 return self.run_search();
             }
             Message::ReplaceInput(text) => {
                 self.search_focused = true;
                 self.search.replacement = text;
+                self.reset_history_cursor();
             }
             Message::ToggleReplace => {
                 self.search.replacing = !self.search.replacing;
@@ -2792,9 +2843,17 @@ impl App {
                     return self.run_search();
                 }
             }
-            Message::ReplaceOne => return self.replace_one(),
-            Message::ReplaceAll => return self.replace_all(),
+            Message::ReplaceOne => {
+                self.remember_replacement();
+                return self.replace_one();
+            }
+            Message::ReplaceAll => {
+                self.remember_replacement();
+                return self.replace_all();
+            }
             Message::SearchStep(forward) => {
+                // 探した語を履歴に残す（v3.4.0 R-04）
+                self.remember_search();
                 self.search.advance(forward);
                 self.jump_to_match();
             }
@@ -3132,6 +3191,7 @@ impl App {
             || self.snippet_picker.is_some()
             || self.command_palette.is_some()
             || self.key_list.is_some()
+            || self.aids.list.is_some()
             || self.figure.is_some()
             || self.mcp_confirm.is_some()
             || self.plugin_confirm.is_some()
@@ -3270,9 +3330,10 @@ impl App {
             Action::Tab { shift } => {
                 // **スニペット**（v2.3.0 R-08）。略語が一致したとき・入力位置を移っている最中だけ
                 if self.is_multi() {
-                    // 選択が複数なら各所へタブを入れる（字下げはしない。v3 R-11）
+                    // 選択が複数なら各所へ 1 段の字を入れる（字下げはしない。v3 R-11・v3.5.0 R-20）
                     if !shift {
-                        self.insert("\t");
+                        let unit = self.indent_text();
+                        self.insert(&unit);
                     }
                     return Task::none();
                 }
@@ -3282,7 +3343,9 @@ impl App {
                 if self.selected().is_some() {
                     self.reindent(!shift);
                 } else if !shift {
-                    self.insert("\t");
+                    // 1 段の字（タブか空白。v3.5.0 R-20）
+                    let unit = self.indent_text();
+                    self.insert(&unit);
                 }
             }
             Action::RectStart { line, column } => {
@@ -3367,11 +3430,28 @@ impl App {
             // **改行はリストを続けるかを先に見る**（R-14）
             Action::Insert(text) => {
                 // 選択が複数なら、リストは続けず改行だけを入れる（v3 R-11）
-                if self.is_multi() || text != "\n" || !self.continue_list() {
+                // 上書き・括弧を自動で閉じる（v3.4.0 R-06）が先に受ける
+                if self.typed(&text) {
+                    return Task::none();
+                }
+                // リスト・引用でなければ前の行の字下げを引き継ぐ（v3.5.0 R-01）
+                if self.is_multi()
+                    || text != "\n"
+                    || !(self.continue_list() || self.auto_indent_enter())
+                {
                     self.insert(&text);
                 }
             }
-            Action::Backspace => self.backspace(),
+            // 空の組の間なら両方を消す（v3.4.0 R-06）
+            Action::Backspace => {
+                if !self.backspace_pair() {
+                    self.backspace();
+                }
+            }
+            // `Ctrl` + ホイール（v3.4.0 R-09）
+            Action::Zoom(up) => self.set_zoom(next_zoom(self.settings.zoom, up)),
+            // 選んだ文字のドラッグ移動（v3.4.0 R-11）
+            Action::DragMove { line, column, copy } => self.drag_move(line, column, copy),
             Action::Ime(ime) => self.apply_ime(ime),
             Action::ToggleFold { line } => self.toggle_fold_at(line),
             Action::OpenLinkAt { line, column } => {
@@ -3394,6 +3474,8 @@ impl App {
     /// 主のキャレットを動かす（矢印・Home・End・ページ送り・クリック）。`select` なら掴んだまま。
     /// マルチカーソル（v3 R-11）では、キャレットを 1 つずつ主へ入れ替えてこれを呼ぶ
     fn move_caret(&mut self, movement: crate::render::CursorMove, select: bool) {
+        // Home は字下げの後ろと行頭を行き来する（v3.5.0 R-02）
+        let movement = self.smart_home(movement);
         // **掴んでいなければここで掴む**（§4.4 の `Shift` + 移動）
         if select && self.editor.anchor.is_none() {
             self.editor.anchor = Some(self.caret_byte());
@@ -3458,6 +3540,8 @@ impl App {
             PreviewAction::Selected(text) => self.preview_selection = text,
             // 発表の画面で次・前へ（v2.4.0 R-07 7c）
             PreviewAction::PresentStep(step) => self.step_presentation(step),
+            // `Ctrl` + ホイール（v3.4.0 R-09）
+            PreviewAction::Zoom(up) => self.set_zoom(next_zoom(self.settings.zoom, up)),
             PreviewAction::Scrolled(delta) => {
                 // ここでだけアンカーを作り直す
                 let viewport = 600.0;
@@ -3536,7 +3620,10 @@ impl App {
             // 確定したら 1 回の編集として適用する
             ImeAction::Commit(text) => {
                 self.editor.preedit = None;
-                self.insert(&text);
+                // 「（」「「」も自動で閉じる（v3.4.0 R-06）
+                if !self.typed(&text) {
+                    self.insert(&text);
+                }
             }
             ImeAction::Opened => {}
             ImeAction::Closed => self.editor.preedit = None,
@@ -3934,6 +4021,8 @@ impl App {
 
         let source = self.document.text().to_string();
         let plan = crate::search::replace::all(&source, &pattern, &self.search.replacement);
+        // 選んだ範囲の中で探しているなら、範囲の中だけ（v3.4.0 R-03）
+        let plan = self.search.within_scope(plan);
         let count = plan.count;
         self.apply_replacement(plan);
 
@@ -4094,6 +4183,8 @@ impl App {
         }
         // **控えてある一致は、当てた瞬間に古くなる**（§10.38）
         self.search.invalidate();
+        // 検索の範囲・自動で閉じた印などをずらす（v3.4.0）
+        self.shift_aids(edits);
         // 折り返しの表のために、書き換える行を控える（v3 R-12。当てる前と後の行で）
         let lines_before = self.wrap.is_some().then(|| self.edited_lines(edits));
         // **いくつもの編集は、まとめて当てる**（v3 R-11。マルチカーソルと、その取り消し）。
@@ -4123,6 +4214,8 @@ impl App {
             self.editor.extra.clear();
         }
         self.meta.dirty = true;
+        // 分けたもう片方の面のキャレットを行・桁に戻す（v3.4.0 R-15）
+        self.settle_aids();
         // **diff の面の文書なら、ここまで**（v2.3.0 R-02）。目次・畳み込み・退避・自動保存・
         // 図は編集中の文書のもので、面の文書には関わらない
         if self.diff_own {
@@ -4251,7 +4344,9 @@ impl App {
         };
         let source = self.document.text().byte_slice(range.clone()).to_string();
         // **読めない入力（壊れた Base64 など）は文書を変えずに理由を知らせる**（選んだままにする）
-        match which.try_apply(&source, self.tab_width()) {
+        // 行の並べ替えで大文字小文字を区別しないか（v3.5.0 R-15）
+        let ignore_case = self.settings.aid.sort_ignore_case;
+        match which.try_apply_with(&source, self.tab_width(), ignore_case) {
             Ok(replaced) => self.replace_range(range, source, replaced),
             Err(reason) => {
                 self.notice = Some(notice::Notice::plain(format!(
@@ -4270,9 +4365,9 @@ impl App {
         let range = self.line_span(range);
         let source = self.document.text().byte_slice(range.clone()).to_string();
         let replaced = if deeper {
-            crate::edit::transform::indent(&source, "\t")
+            crate::edit::transform::indent(&source, &self.indent_text())
         } else {
-            crate::edit::transform::outdent(&source, self.tab_width())
+            crate::edit::transform::outdent(&source, self.indent_width())
         };
         self.replace_range(range, source, replaced);
     }
@@ -4417,7 +4512,7 @@ impl App {
         // **最後にプレビューで選んだなら、その文字を写す**（v2.2.0）。表示されている文字
         // （記法を除いたもの）が写る
         if let Some(text) = self.preview_selection.clone() {
-            return iced::clipboard::write(text);
+            return self.clip_write(text);
         }
         // **選択が複数（矩形・追加のキャレット）なら全部を写す**（§4.13・v3 R-11）
         if self.is_multi() {
@@ -4425,20 +4520,20 @@ impl App {
             return if text.is_empty() {
                 Task::none()
             } else {
-                iced::clipboard::write(text)
+                self.clip_write(text)
             };
         }
         let Some(range) = self.selected() else {
             // **選んでいなければ行ごと**（v3 R-17。設定で切れる）
             return match self.line_copy_text() {
-                Some(text) => iced::clipboard::write(text),
+                Some(text) => self.clip_write(text),
                 None => Task::none(),
             };
         };
         // 選んで写したものは行の頭に貼らない
         self.line_clip = None;
         let text = self.document.text().byte_slice(range).to_string();
-        iced::clipboard::write(text)
+        self.clip_write(text)
     }
 
     /// 選んでいるところを切り取る。
@@ -4865,6 +4960,8 @@ impl App {
         self.sync_remote_images();
         // 先頭だけを開いたなら読み取り専用に、全部を開いたら外す（v3 R-12）
         self.settle_truncation();
+        // ブックマーク・移動の履歴は捨て、保存してある元を控える（v3.4.0 R-12〜R-14）
+        self.reset_aids();
         // 覚えた位置へ戻す（v3 R-10）。起動の `-g` の行は、このあとで当てるので勝つ
         self.restore_position();
     }
@@ -4952,9 +5049,17 @@ impl App {
             }
         }
 
+        // 自分で書くので、ロックを外す（v3.5.0 R-18。書けたら出口で掛け直す）
+        self.release_lock_for_write();
+        // 書く前のバックアップ（v3.5.0 R-10。設定のときだけ）
+        self.backup_before_write(&path);
         // **成功を先に反映しない。** 書けたことを確かめてから未保存を下ろす
         match crate::io::save(&path, &text, &format) {
-            Ok(()) => self.saved(path, format, None),
+            Ok(()) => {
+                // 書いた本文を版として残す（v3.5.0 R-10 ローカル履歴）
+                self.record_history(&path, &text);
+                self.saved(path, format, None)
+            }
             // **権限が無ければ、OS の確認を経て書き直す**（v3 R-14）。読み取り専用の属性なら上げても書けない
             Err(crate::io::LoadError::Denied(_)) if elevate && !readonly_attribute(&path) => {
                 return self.save_elevated(path, &text, format);
@@ -4995,6 +5100,8 @@ impl App {
                 self.meta.path = Some(path);
                 self.meta.dirty = false;
                 self.refresh_kind();
+                // いまの本文が「保存してある元」になる（v3.4.0 R-14）
+                self.saved_aids();
             }
             Err(reason) => self.notice = Some(notice::Notice::plain(reason)),
         }
@@ -5684,6 +5791,31 @@ impl App {
                     free: status == iced::event::Status::Ignored,
                 })
             }),
+            // 検索欄・置換欄の ↑ / ↓ で履歴をたどる（v3.4.0 R-04）
+            if self.search.open && self.search_focused {
+                iced::event::listen_with(|event, _status, _window| {
+                    use iced::keyboard::key::Named;
+                    let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                        ref key,
+                        modifiers,
+                        ..
+                    }) = event
+                    else {
+                        return None;
+                    };
+                    if modifiers.command() || modifiers.alt() || modifiers.shift() {
+                        return None;
+                    }
+                    let older = match key.as_ref() {
+                        iced::keyboard::Key::Named(Named::ArrowUp) => true,
+                        iced::keyboard::Key::Named(Named::ArrowDown) => false,
+                        _ => return None,
+                    };
+                    Some(Message::Aid(aids::Aid::HistoryKey { older }))
+                })
+            } else {
+                iced::Subscription::none()
+            },
             // **開いている間は、文字だけで中身を選べる**（§7.2）
             if self.open_menu.is_some() {
                 iced::event::listen_with(|event, _status, _window| {
@@ -5916,6 +6048,8 @@ impl App {
                 escape(|| Message::CloseCommandPalette)
             } else if self.key_list.is_some() {
                 escape(|| Message::CloseKeyList)
+            } else if self.aids.list.is_some() {
+                escape(|| Message::Aid(aids::Aid::ListClose))
             } else if self.plugin_panel.is_some() {
                 escape(|| Message::Plugin(plugins::PluginMessage::ClosePanel))
             } else if self.figure.is_some() && self.browser.is_none() {
@@ -5961,6 +6095,98 @@ impl App {
         ])
     }
 
+    /// 編集画面の部品 1 つ（v3.4.0 R-15 で面ごとに呼ぶ）。`active` は操作の相手の面か。
+    ///
+    /// **相手でない面は打鍵を受けない**（受けると、打った文字が 2 つの面から二重に入る）。
+    /// 押されたら `Aid::OtherPane` で知らせ、受けた側で面を入れ替える
+    fn editor_pane<'a>(&'a self, state: &'a EditorState, active: bool) -> EditorView<'a> {
+        let (editor_size, editor_line) = self.editor_sizes();
+        EditorView::new(&self.document, state, move |action| {
+            if active {
+                Message::Editor(action)
+            } else {
+                Message::Aid(aids::Aid::OtherPane(action))
+            }
+        })
+        .font(self.editor_font())
+        .sizes(editor_size, editor_line)
+        .folding(&self.folds, &self.fold_headings)
+        // 右端で折り返す（v2.2.0）
+        .wrapping(self.wrap.as_ref(), self.wrap_wanted())
+        // 集中モードではミニマップを出さない（v2.3.0 R-13）
+        .minimap((self.settings.minimap && !self.focus_mode).then_some(self.settings.minimap_width))
+        // 記法の色（v2.3.0 R-05 C-1）
+        .syntax(self.syntax_colors())
+        // Markdown 以外のファイルの言語ごとの色（v2.8.0 R-01）
+        .code_colors(self.plain_colors().map(|colors| (&self.code_cache, colors)))
+        // 検索の一致の色（v2.8.0 R-02）
+        .match_colors(self.match_colors())
+        // 目 grep（v2.3.0 R-05 C-3）
+        .eye_marks(self.eye.compiled.as_slice())
+        // Markdown の検査の波線（v2.3.0 R-11）
+        .lint_marks(&self.lint.results)
+        // Marp の指示の候補（v2.4.0 R-07 7b）
+        .completion(
+            self.completion
+                .as_ref()
+                .filter(|_| active)
+                .map(|completion| crate::render::CompletionView {
+                    items: &completion.suggestion.items,
+                    selected: completion.selected,
+                    background: self.theme().palette().background,
+                }),
+        )
+        // 指定した桁の縦線（v2.3.0 R-07）
+        .guides(if self.settings.editor_guides {
+            self.settings.editor_guide_columns.as_slice()
+        } else {
+            &[]
+        })
+        .highlight(&self.search.matches, self.search.current_match())
+        // 現在行・括弧の強調（v3.4.0 R-01・R-02）
+        .aids(
+            self.settings.highlight_current_line,
+            self.aids.brackets.filter(|_| active),
+            self.gutter_marks(),
+            self.aids.overwrite && active,
+        )
+        // 選んだ文字と同じ所（v3.5.0 R-03）
+        .occurrences(if active {
+            self.aids.occurrences.as_slice()
+        } else {
+            &[]
+        })
+        // キャレットの送り方・いまの段落以外を薄くする（v3.5.0 R-11）
+        .caret_scroll(self.caret_scroll_mode())
+        .dim_outside(
+            self.dim_lines().filter(|_| active),
+            self.theme().palette().background,
+        )
+        // 選んだ文字のドラッグ移動（v3.4.0 R-11）
+        .drag_move(true)
+        // **検索バーへ入力している間だけ本文へ入れない**（§10.40）。
+        // 開いているだけなら打てる——探した場所を見ながら直せるように
+        // メニューを開いている間は本文へ入れない（割り当て文字が入ってしまう）
+        .accept_keys(
+            active
+                && !self.search_focused
+                && self.goto.is_none()
+                && self.open_menu.is_none()
+                && self.heading_picker.is_none()
+                && self.snippet_picker.is_none()
+                && self.command_palette.is_none()
+                && self.key_list.is_none()
+                && self.aids.list.is_none(),
+        )
+        .display(
+            self.tab_width(),
+            self.settings.show_invisibles,
+            self.settings.show_gremlins,
+            // 行末の印は、保存時に戻す改行コードで形が変わる（§4.11）
+            self.meta.format.line_ending == crate::io::LineEnding::Crlf,
+        )
+    }
+
     pub fn view(&self) -> Element<'_, Message> {
         // 初回描画の時刻を 1 度だけ出す（設計メモ DD-OPEN-01）。
         //
@@ -5991,67 +6217,36 @@ impl App {
         }
 
         // **文字の大きさと行間は設定から**（R-11）。表示倍率を掛け合わせる
-        let (editor_size, editor_line) = self.editor_sizes();
-        let eye_marks = &self.eye.compiled;
-        let mut editor = EditorView::new(&self.document, &self.editor, Message::Editor)
-            .font(self.editor_font())
-            .sizes(editor_size, editor_line)
-            .folding(&self.folds, &self.fold_headings)
-            // 右端で折り返す（v2.2.0）
-            .wrapping(self.wrap.as_ref(), self.wrap_wanted())
-            // 集中モードではミニマップを出さない（v2.3.0 R-13）
-            .minimap(
-                (self.settings.minimap && !self.focus_mode).then_some(self.settings.minimap_width),
-            )
-            // 記法の色（v2.3.0 R-05 C-1）
-            .syntax(self.syntax_colors())
-            // Markdown 以外のファイルの言語ごとの色（v2.8.0 R-01）
-            .code_colors(self.plain_colors().map(|colors| (&self.code_cache, colors)))
-            // 検索の一致の色（v2.8.0 R-02）
-            .match_colors(self.match_colors())
-            // 目 grep（v2.3.0 R-05 C-3）
-            .eye_marks(eye_marks.as_slice())
-            // Markdown の検査の波線（v2.3.0 R-11）
-            .lint_marks(&self.lint.results)
-            // Marp の指示の候補（v2.4.0 R-07 7b）
-            .completion(
-                self.completion
-                    .as_ref()
-                    .map(|completion| crate::render::CompletionView {
-                        items: &completion.suggestion.items,
-                        selected: completion.selected,
-                        background: self.theme().palette().background,
-                    }),
-            )
-            // 指定した桁の縦線（v2.3.0 R-07）
-            .guides(if self.settings.editor_guides {
-                self.settings.editor_guide_columns.as_slice()
-            } else {
-                &[]
-            })
-            .highlight(&self.search.matches, self.search.current_match())
-            // **検索バーへ入力している間だけ本文へ入れない**（§10.40）。
-            // 開いているだけなら打てる——探した場所を見ながら直せるように
-            // メニューを開いている間は本文へ入れない（割り当て文字が入ってしまう）
-            .accept_keys(
-                !self.search_focused
-                    && self.goto.is_none()
-                    && self.open_menu.is_none()
-                    && self.heading_picker.is_none()
-                    && self.snippet_picker.is_none()
-                    && self.command_palette.is_none()
-                    && self.key_list.is_none(),
-            )
-            .display(
-                self.tab_width(),
-                self.settings.show_invisibles,
-                self.settings.show_gremlins,
-                // 行末の印は、保存時に戻す改行コードで形が変わる（§4.11）
-                self.meta.format.line_ending == crate::io::LineEnding::Crlf,
-            );
+        let editor_size = self.editor_sizes().0;
+        let mut editor = self.editor_pane(&self.editor, true);
         if self.bench.is_some() {
             editor = editor.show_gutter(bench_show_gutter());
         }
+        // 編集画面を上下に分ける（v3.4.0 R-15）。**操作の相手の面がいつも `self.editor`**
+        let editor: Element<'_, Message> = match self.aids.split.as_ref() {
+            Some(split) => {
+                let other: Element<'_, Message> = self.editor_pane(&split.other, false).into();
+                let editor: Element<'_, Message> = editor.into();
+                let (top, bottom) = if split.active_top {
+                    (editor, other)
+                } else {
+                    (other, editor)
+                };
+                column![
+                    container(top).width(Length::Fill).height(Length::Fill),
+                    iced::widget::rule::horizontal(1),
+                    container(bottom).width(Length::Fill).height(Length::Fill),
+                ]
+                .into()
+            }
+            // 画面の外の見出しを上端に重ねる（v3.5.0 R-12）
+            None => match self.sticky_view() {
+                Some(sticky) => {
+                    iced::widget::stack![editor, column![sticky].width(Length::Fill)].into()
+                }
+                None => editor.into(),
+            },
+        };
         // 桁の目盛り（v2.3.0 R-07）。**本文の上に置き、本文の左端と横の送りに揃える**
         let editor: Element<'_, Message> = if self.settings.editor_ruler && !self.focus_mode {
             let left = crate::render::text_left(self.document.text().len_lines(), editor_size);
@@ -6085,7 +6280,7 @@ impl App {
             ]
             .into()
         } else {
-            editor.into()
+            editor
         };
         let editor = container(editor).width(Length::Fill).height(Length::Fill);
         // 背景画像を本文の下に敷く（v2.4.0 R-01）
@@ -6103,7 +6298,7 @@ impl App {
                 .match_color(self.match_colors().0)
                 // 自分の配色（v2.3.0 R-05）
                 .colors(self.preview_colors())
-                .eye_marks(eye_marks.as_slice())
+                .eye_marks(self.eye.compiled.as_slice())
                 .embeds(&self.embeds)
                 // 押して編集画面の行へ飛ぶ・キャレットを追う（v2.4.0 R-03）。**WYSIWYG では押すとキャレットを置く**
                 .jump(
@@ -6290,6 +6485,10 @@ impl App {
         // 打鍵の一覧（v3 R-16）
         if let Some(query) = &self.key_list {
             body = body.push(fluent::float(self.key_list_view(query)));
+        }
+        // 浮かせた一覧（v3.5.0 R-10 ローカル履歴）
+        if let Some(list) = &self.aids.list {
+            body = body.push(fluent::float(self.aid_list_view(list)));
         }
         // プラグインのパネル
         if let Some(panel) = &self.plugin_panel {

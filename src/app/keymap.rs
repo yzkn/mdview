@@ -196,7 +196,13 @@ impl Chord {
     /// **修飾キーの無い文字は調べない。** 本文への入力であり、
     /// 毎打鍵メッセージを流すと更新がそれで埋まる
     pub fn is_shortcut_candidate(&self) -> bool {
-        self.ctrl || self.alt || matches!(self.key, ChordKey::Named(NamedKey::F(_)))
+        // `Insert` は上書きモード（v3.4.0 R-17）。本文へは何も入れないキーなので、修飾キーが無くても調べる
+        self.ctrl
+            || self.alt
+            || matches!(
+                self.key,
+                ChordKey::Named(NamedKey::F(_)) | ChordKey::Named(NamedKey::Insert)
+            )
     }
 
     /// 設定ファイルの書き方（`Ctrl+Shift+S`）から読む。
@@ -423,10 +429,12 @@ pub enum Command {
     About,
     /// 打鍵の一覧（v3 R-16）
     KeyList,
+    /// 一般的なエディタに揃える手助け（v3.4.0）。中身は `aids::AidCommand` が持つ
+    Aid(crate::app::aids::AidCommand),
 }
 
 impl Command {
-    pub const ALL: [Command; 135] = [
+    pub const ALL: [Command; 137 + crate::app::aids::AidCommand::ALL.len()] = [
         Self::New,
         Self::NewWindow,
         Self::Open,
@@ -550,6 +558,8 @@ impl Command {
         Self::Transform(Transform::Base64Decode),
         Self::Transform(Transform::HtmlEscape),
         Self::Transform(Transform::HtmlUnescape),
+        Self::Transform(Transform::ReverseLines),
+        Self::Transform(Transform::TitleCase),
         Self::Insert(Stamp::Date),
         Self::Insert(Stamp::Time),
         Self::Insert(Stamp::DateTime),
@@ -562,6 +572,36 @@ impl Command {
         Self::ToggleInvisibles,
         Self::About,
         Self::KeyList,
+        Self::Aid(crate::app::aids::AidCommand::ALL[0]),
+        Self::Aid(crate::app::aids::AidCommand::ALL[1]),
+        Self::Aid(crate::app::aids::AidCommand::ALL[2]),
+        Self::Aid(crate::app::aids::AidCommand::ALL[3]),
+        Self::Aid(crate::app::aids::AidCommand::ALL[4]),
+        Self::Aid(crate::app::aids::AidCommand::ALL[5]),
+        Self::Aid(crate::app::aids::AidCommand::ALL[6]),
+        Self::Aid(crate::app::aids::AidCommand::ALL[7]),
+        Self::Aid(crate::app::aids::AidCommand::ALL[8]),
+        Self::Aid(crate::app::aids::AidCommand::ALL[9]),
+        Self::Aid(crate::app::aids::AidCommand::ALL[10]),
+        Self::Aid(crate::app::aids::AidCommand::ALL[11]),
+        Self::Aid(crate::app::aids::AidCommand::ALL[12]),
+        Self::Aid(crate::app::aids::AidCommand::ALL[13]),
+        Self::Aid(crate::app::aids::AidCommand::ALL[14]),
+        Self::Aid(crate::app::aids::AidCommand::ALL[15]),
+        Self::Aid(crate::app::aids::AidCommand::ALL[16]),
+        Self::Aid(crate::app::aids::AidCommand::ALL[17]),
+        Self::Aid(crate::app::aids::AidCommand::ALL[18]),
+        Self::Aid(crate::app::aids::AidCommand::ALL[19]),
+        Self::Aid(crate::app::aids::AidCommand::ALL[20]),
+        Self::Aid(crate::app::aids::AidCommand::ALL[21]),
+        Self::Aid(crate::app::aids::AidCommand::ALL[22]),
+        Self::Aid(crate::app::aids::AidCommand::ALL[23]),
+        Self::Aid(crate::app::aids::AidCommand::ALL[24]),
+        Self::Aid(crate::app::aids::AidCommand::ALL[25]),
+        Self::Aid(crate::app::aids::AidCommand::ALL[26]),
+        Self::Aid(crate::app::aids::AidCommand::ALL[27]),
+        Self::Aid(crate::app::aids::AidCommand::ALL[28]),
+        Self::Aid(crate::app::aids::AidCommand::ALL[29]),
     ];
 
     /// 設定ファイルに書く名前。**変えない**（変えると利用者の割り当てが消える）
@@ -680,6 +720,8 @@ impl Command {
                 Transform::Base64Decode => "transform_base64_decode",
                 Transform::HtmlEscape => "transform_html_escape",
                 Transform::HtmlUnescape => "transform_html_unescape",
+                Transform::ReverseLines => "transform_reverse_lines",
+                Transform::TitleCase => "transform_title_case",
             },
             Self::Insert(stamp) => match stamp {
                 Stamp::Date => "insert_date",
@@ -695,6 +737,7 @@ impl Command {
             Self::ToggleInvisibles => "toggle_invisibles",
             Self::About => "about",
             Self::KeyList => "key_list",
+            Self::Aid(command) => command.id(),
         }
     }
 
@@ -807,6 +850,7 @@ impl Command {
             Self::ToggleInvisibles => "空白・タブ・改行を表示",
             Self::About => "このアプリについて",
             Self::KeyList => "打鍵の一覧",
+            Self::Aid(command) => command.label(),
         }
     }
 
@@ -925,6 +969,7 @@ impl Command {
             | Self::ToggleInvisibles
             | Self::About => &[],
             Self::KeyList => &["F1"],
+            Self::Aid(command) => command.default_keys(),
         }
     }
 
@@ -972,7 +1017,7 @@ impl Command {
                 | Self::ToggleInvisibles
                 | Self::About
                 | Self::KeyList
-        )
+        ) || matches!(self, Self::Aid(command) if command.works_in_inputs())
     }
 
     /// 押されたときに流すメッセージ。
@@ -1090,6 +1135,7 @@ impl Command {
             Self::ToggleInvisibles => Message::ToggleInvisibles,
             Self::About => Message::OpenAbout,
             Self::KeyList => Message::ToggleKeyList,
+            Self::Aid(command) => command.message(),
         }
     }
 
