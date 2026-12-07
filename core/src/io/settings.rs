@@ -542,6 +542,10 @@ pub struct Settings {
     pub zoom: f32,
     pub scroll_sync: bool,
     pub toc_width: f32,
+    /// 検索窓の位置（v3.5.1。本文の右上の角からのずれ。px）
+    pub search_offset: (f32, f32),
+    /// 通知の位置（v3.5.1。本文の右下の角からのずれ。px）
+    pub notice_offset: (f32, f32),
     pub split_ratio: f32,
     /// タブ幅（桁。§4.10）。**変換と表示の双方で使う**
     pub tab_width: usize,
@@ -654,6 +658,8 @@ pub struct Settings {
     pub marks: Vec<super::marks::EyeMark>,
     /// コードスニペット（v2.3.0 R-09）。**初めは初めからのもの**。変えたときだけ書く
     pub snippets: Vec<crate::edit::snippet::Snippet>,
+    /// 保存したキーボードマクロ（v3.5.1。新しい順）
+    pub macros: Vec<crate::edit::macros::SavedMacro>,
     /// 目次に入れる見出しの深さ（v2.3.0 R-10。1〜6）
     pub toc_depth: u8,
     /// Markdown の検査をするか（v2.3.0 R-11）
@@ -920,6 +926,8 @@ impl Default for Settings {
             zoom: 1.0,
             scroll_sync: true,
             toc_width: 280.0,
+            search_offset: (0.0, 0.0),
+            notice_offset: (0.0, 0.0),
             split_ratio: 0.5,
             // TeraPad の既定に合わせる
             tab_width: 4,
@@ -989,6 +997,7 @@ impl Default for Settings {
             palettes: Vec::new(),
             marks: Vec::new(),
             snippets: crate::edit::snippet::defaults(),
+            macros: Vec::new(),
             toc_depth: crate::edit::toc::DEFAULT_DEPTH,
             lint_enabled: true,
             lint_disabled: Vec::new(),
@@ -1267,6 +1276,16 @@ impl Settings {
         out.push_str(&super::palette::to_lines(&self.palettes));
         out.push_str(&super::marks::to_lines(&self.marks));
         out.push_str(&crate::edit::snippet::to_lines(&self.snippets));
+        out.push_str(&crate::edit::macros::to_lines(&self.macros));
+        // 検索窓・通知の位置（v3.5.1。動かしていなければ書かない）
+        for (key, (x, y)) in [
+            ("search_offset", self.search_offset),
+            ("notice_offset", self.notice_offset),
+        ] {
+            if (x, y) != (0.0, 0.0) {
+                out.push_str(&format!("{key} = \"{x},{y}\"\n"));
+            }
+        }
         out.push_str(&format!("toc_depth = {}\n", self.toc_depth));
         out.push_str(&format!(
             "lint_enabled = {}\nlint_disabled = \"{}\"\n",
@@ -1573,6 +1592,7 @@ impl Settings {
         let mut marks: Vec<(usize, super::marks::EyeMark)> = Vec::new();
         let mut snippets: Vec<(usize, crate::edit::snippet::Snippet)> = Vec::new();
         let mut snippets_custom = false;
+        let mut macros: Vec<(usize, crate::edit::macros::SavedMacro)> = Vec::new();
         let mut last = WindowRect::default();
         let mut last_seen = 0;
 
@@ -1606,6 +1626,10 @@ impl Settings {
             }
             if key == "snippets_custom" {
                 snippets_custom = value == "true";
+                continue;
+            }
+            // 保存したマクロ（`macro_<番号>`。v3.5.1）
+            if crate::edit::macros::read_line(&mut macros, key, value) {
                 continue;
             }
             // v3.5.0 の手助け（表にある鍵。読めない値ならその項目だけ既定のまま）
@@ -1880,6 +1904,21 @@ impl Settings {
                         settings.zoom = parsed;
                     }
                 }
+                "search_offset" | "notice_offset" => {
+                    let parsed = value.split_once(',').and_then(|(x, y)| {
+                        let x: f32 = x.trim().parse().ok()?;
+                        let y: f32 = y.trim().parse().ok()?;
+                        let ok = |v: f32| v.is_finite() && (0.0..=20_000.0).contains(&v);
+                        (ok(x) && ok(y)).then_some((x, y))
+                    });
+                    if let Some(parsed) = parsed {
+                        if key == "search_offset" {
+                            settings.search_offset = parsed;
+                        } else {
+                            settings.notice_offset = parsed;
+                        }
+                    }
+                }
                 "toc_width" => {
                     if let Some(parsed) = ranged(value, 120.0..=800.0) {
                         settings.toc_width = parsed;
@@ -1976,6 +2015,12 @@ impl Settings {
             snippets.sort_by_key(|(index, _)| *index);
             settings.snippets = snippets.into_iter().map(|(_, snippet)| snippet).collect();
         }
+        macros.sort_by_key(|(index, _)| *index);
+        settings.macros = macros
+            .into_iter()
+            .map(|(_, saved)| saved)
+            .take(crate::edit::macros::MACRO_MAX)
+            .collect();
         recent.sort_by_key(|(index, _)| *index);
         settings.recent = recent
             .into_iter()
@@ -2027,7 +2072,7 @@ impl Settings {
     }
 
     /// 項目ごとの値（TOML の 1 行 = 1 項目）。**突き合わせに使う**
-    fn entries(&self) -> BTreeMap<String, String> {
+    pub fn entries(&self) -> BTreeMap<String, String> {
         self.to_toml()
             .lines()
             .filter_map(|line| line.split_once('='))
@@ -2075,6 +2120,10 @@ impl Settings {
                 || key == "snippets_custom"
                 || key
                     .strip_prefix("snippet_")
+                    .is_some_and(|rest| rest.parse::<usize>().is_ok())
+                // 保存したマクロも一覧ごと（v3.5.1）
+                || key
+                    .strip_prefix("macro_")
                     .is_some_and(|rest| rest.parse::<usize>().is_ok())
         };
 
@@ -2128,6 +2177,11 @@ impl Settings {
             mine.snippets.clone()
         } else {
             disk.snippets.clone()
+        };
+        merged.macros = if mine.macros != baseline.macros {
+            mine.macros.clone()
+        } else {
+            disk.macros.clone()
         };
         merged
     }
@@ -2186,6 +2240,8 @@ mod tests {
             zoom: 1.25,
             scroll_sync: false,
             toc_width: 320.0,
+            search_offset: (120.0, 30.5),
+            notice_offset: (8.0, 64.0),
             split_ratio: 0.4,
             tab_width: 8,
             show_invisibles: true,
@@ -2276,6 +2332,12 @@ mod tests {
                 name: "署名".to_owned(),
                 prefix: "sig".to_owned(),
                 body: "--\n$1".to_owned(),
+            }],
+            macros: vec![crate::edit::macros::SavedMacro {
+                title: "見出し|整える".to_owned(),
+                description: "\"説明\"".to_owned(),
+                recorded: "2026-12-07 14:05".to_owned(),
+                steps: vec!["insert: ".to_owned(), "command:save".to_owned()],
             }],
             sun_latitude: 43.0618,
             sun_longitude: 141.3545,

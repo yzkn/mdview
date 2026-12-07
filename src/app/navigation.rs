@@ -515,9 +515,15 @@ impl App {
     /// **描画層は押した文字しか知らない。** ブロックの原文からリンクを拾い直し、
     /// 文字が合うものを開く
     pub(super) fn preview_link(&mut self, block: usize, clicked: &str) -> Task<Message> {
-        let Some(found) = self.document.blocks().get(block).cloned() else {
-            return Task::none();
-        };
+        match self.preview_link_target(block, clicked) {
+            Some(target) => self.open_target(&target),
+            None => Task::none(),
+        }
+    }
+
+    /// プレビューのリンクの行き先（v3.5.1。押したときと乗ったときで同じ拾い方）
+    fn preview_link_target(&self, block: usize, clicked: &str) -> Option<String> {
+        let found = self.document.blocks().get(block).cloned()?;
         let clicked = clicked.trim();
         let (references, _) = self.definitions();
         let mut candidates: Vec<(String, String)> = Vec::new();
@@ -552,9 +558,68 @@ impl App {
             })
             .or_else(|| (candidates.len() == 1).then(|| &candidates[0]))
             .map(|(_, target)| target.clone());
-        match chosen {
-            Some(target) => self.open_target(&target),
-            None => Task::none(),
+        chosen
+    }
+
+    /// プレビューのリンクに乗った・離れた（v3.5.1）。行き先を左下に出す
+    pub(super) fn hover_preview_link(&mut self, link: Option<(usize, String)>) {
+        self.link_hover = link
+            .and_then(|(block, text)| self.preview_link_target(block, text.trim()))
+            .map(|target| self.describe_target(&target));
+    }
+
+    /// 編集画面のリンクに乗った・離れた（v3.5.1）。行き先と、開き方を左下に出す
+    pub(super) fn hover_editor_link(&mut self, at: Option<(usize, usize)>) {
+        self.link_hover = at.and_then(|(line, start)| {
+            let content = self.line_text(line);
+            let link = navigate::link_at(&content, start)?;
+            let shown = match link.kind {
+                LinkKind::Inline { target } => self.describe_target(&target),
+                LinkKind::Reference { label } => {
+                    let (references, _) = self.definitions();
+                    match references.get(&label) {
+                        Some((_, target)) if !target.is_empty() => self.describe_target(target),
+                        _ => format!("参照「{label}」の定義がありません"),
+                    }
+                }
+                LinkKind::Footnote { label } => format!("脚注「^{label}」"),
+            };
+            Some(format!("{shown}　（Ctrl + クリックで開く）"))
+        });
+    }
+
+    /// 行き先を人に見せる形に（v3.5.1）。相対パスは文書の置き場から解決し、無ければそう書く
+    pub(super) fn describe_target(&self, target: &str) -> String {
+        match navigate::classify(target) {
+            Target::Anchor(anchor) => format!("#{anchor}（この文書の見出し）"),
+            Target::External(url) => url,
+            Target::File { path, anchor } => {
+                if path.is_empty() {
+                    return anchor
+                        .map(|anchor| format!("#{anchor}（この文書の見出し）"))
+                        .unwrap_or_default();
+                }
+                let candidate = std::path::PathBuf::from(&path);
+                let resolved = if candidate.is_absolute() {
+                    Some(candidate)
+                } else {
+                    self.meta.base_dir().map(|base| base.join(&candidate))
+                };
+                let Some(resolved) = resolved else {
+                    return format!("{path}（文書を保存すると開けます）");
+                };
+                // `./` を落とす
+                let resolved: std::path::PathBuf = resolved.components().collect();
+                let mut shown = resolved.display().to_string();
+                if let Some(anchor) = anchor {
+                    shown.push('#');
+                    shown.push_str(&anchor);
+                }
+                if !resolved.exists() {
+                    shown.push_str("（見つかりません）");
+                }
+                shown
+            }
         }
     }
 

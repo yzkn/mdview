@@ -751,7 +751,8 @@ PAGE_ITEMS = {
                "editor_guide_columns", "minimap", "minimap_width", "wysiwyg", "wysiwyg_limit_kb", "wysiwyg_table_align", "list_marker", "emphasis_marker", "strong_marker",
                # 編集の手助け（v3.5.0）
                "highlight_occurrences", "status_count", "count_skip_spaces", "caret_scroll",
-               "dim_paragraphs", "sticky_headings", "sticky_headings_max"],
+               "dim_paragraphs", "sticky_headings", "sticky_headings_max",
+               "sticky_headings_color", "sticky_headings_opacity", "notice_timeout"],
     # プレビューから編集の行へ（v2.4.0 R-03）
     # 図の拡大（v2.4.0 R-04）
     "preview": ["preview_font_size", "frontmatter_panel", "html_tables", "html_elements", "github_alerts", "preview_jump", "preview_jump_click", "preview_follow_caret",
@@ -812,7 +813,9 @@ CHANGED = {
     # v3.5.0（編集の手助け）
     "highlight_occurrences": "word", "status_count": "words", "count_skip_spaces": "false",
     "caret_scroll": "center", "dim_paragraphs": "always", "sticky_headings": "false",
-    "sticky_headings_max": "5", "auto_indent": "false", "auto_indent_brackets": "false",
+    "sticky_headings_max": "5", "sticky_headings_color": "#3366cc", "sticky_headings_opacity": "40",
+    "notice_timeout": "30",
+    "auto_indent": "false", "auto_indent_brackets": "false",
     "smart_home": "false", "expand_selection_blocks": "false", "split_lines_keep": "true",
     "paste_html": "false", "rich_copy_style": "false", "path_complete": "key", "reflow_column": "72",
     "clipboard_history": "false", "clipboard_history_limit": "50", "sort_ignore_case": "true",
@@ -1308,10 +1311,6 @@ def code_navigation(ctx):
         app.caret(row, column_of(app, "参照 [文字]", "[^1]"))
         app.key(chord)
         assert app.state()["caret"]["line"] == line_of(app, "[^1]: 脚注"), f"{chord} が定義と同じに動かない"
-    # ヘルプにも書く
-    choose(app, "help", "このアプリについて…")
-    note = app.element("about.seek_note")
-    assert note and "目安" in note["name"], "ヘルプに書いていない"
 
 
 @covers("R-07.f")

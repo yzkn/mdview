@@ -3,6 +3,7 @@
 //! **メニューにある操作を、名前を打って絞り込み、Enter で実行する。** 一覧はメニューと同じもの
 //! （`menu::items` と折りたたみの中身）から作るので、打鍵の併記・押せるかどうかはメニューと同じ判断になる。
 //! 最近使った操作を上に出す（設定ファイルの `command_recent` に名前で覚える）。
+//! v3.5.1 から、打鍵の一覧（`F1`）は打鍵のあるものだけに絞ったこのパレット（`key_list.rs`）。
 
 use super::fluent;
 use iced::widget::{button, column, container, row, text};
@@ -26,6 +27,8 @@ pub struct Entry {
     pub accel: String,
     pub message: Message,
     pub enabled: bool,
+    /// 参照用の行（打鍵の一覧の、編集画面で直に効く打鍵。押せないが薄くしない）
+    pub reference: bool,
 }
 
 /// 名前の変わる部分（`等倍に戻す（いま 110%）`）を除く
@@ -111,6 +114,7 @@ impl App {
                             accel,
                             message,
                             enabled,
+                            reference: false,
                         });
                     }
                     Item::Fold {
@@ -118,7 +122,8 @@ impl App {
                         message: Message::ToggleSubmenu(which),
                         enabled,
                         ..
-                    } if which != Submenu::Recent => {
+                    // 最近使ったファイル・マクロの削除は入れない（打ち間違いで消さない）
+                    } if !matches!(which, Submenu::Recent | Submenu::MacroDelete) => {
                         context.open_submenu = Some(which);
                         for inner in menu::submenu_items(which, context) {
                             if let Item::Action {
@@ -137,6 +142,7 @@ impl App {
                                     accel,
                                     message,
                                     enabled: enabled && inner_enabled,
+                                    reference: false,
                                 });
                             }
                         }
@@ -149,17 +155,28 @@ impl App {
         out
     }
 
-    /// 絞り込んで並べた一覧
+    /// 絞り込んで並べた一覧。打鍵のモードはメニューの順のまま（最近使ったものを上に寄せない）
     pub(super) fn palette_shown(&self, query: &str) -> Vec<Entry> {
-        order(self.palette_entries(), &self.settings.command_recent)
+        let entries = if self.palette_keys {
+            self.key_list_entries()
+        } else {
+            order(self.palette_entries(), &self.settings.command_recent)
+        };
+        entries
             .into_iter()
             .filter(|entry| matches(entry, query))
             .collect()
     }
 
     pub(super) fn open_command_palette(&mut self) -> Task<Message> {
+        self.open_palette(false)
+    }
+
+    /// 開く。`keys` なら打鍵のあるものだけ（打鍵の一覧。v3.5.1）
+    pub(super) fn open_palette(&mut self, keys: bool) -> Task<Message> {
         self.open_menu = None;
         self.command_palette = Some(String::new());
+        self.palette_keys = keys;
         iced::advanced::widget::operate(iced::advanced::widget::operation::focusable::focus(
             palette_input_id(),
         ))
@@ -177,6 +194,7 @@ impl App {
             return Task::none();
         };
         self.command_palette = None;
+        self.palette_keys = false;
         remember(&mut self.settings.command_recent, &entry.key);
         self.touch_settings();
         Task::batch([self.focus_editor_now(), Task::done(entry.message)])
@@ -184,6 +202,7 @@ impl App {
 
     pub(super) fn close_command_palette(&mut self) -> Task<Message> {
         self.command_palette = None;
+        self.palette_keys = false;
         self.focus_editor_now()
     }
 
@@ -191,7 +210,11 @@ impl App {
         let shown = self.palette_shown(query);
         let empty = shown.is_empty();
         let list = column(shown.into_iter().enumerate().map(|(index, entry)| {
-            let color = if entry.enabled { None } else { Some(0.4) };
+            let color = if entry.enabled || entry.reference {
+                None
+            } else {
+                Some(0.4)
+            };
             let title = text(entry.title).size(12);
             let accel = text(entry.accel).size(11);
             let (title, accel) = match color {
@@ -225,9 +248,18 @@ impl App {
         container(
             column![
                 row![
-                    text("コマンドパレット").size(12),
+                    text(if self.palette_keys {
+                        "打鍵の一覧"
+                    } else {
+                        "コマンドパレット"
+                    })
+                    .size(12),
                     fluent::text_input(
-                        "操作の名前で絞り込む（空白で区切ると、すべてを含むもの）",
+                        if self.palette_keys {
+                            "名前か打鍵で絞り込む（例: 保存・Ctrl+K）"
+                        } else {
+                            "操作の名前で絞り込む（空白で区切ると、すべてを含むもの）"
+                        },
                         query
                     )
                     .id(palette_input_id())
@@ -248,9 +280,19 @@ impl App {
                             .size(12),
                     )
                 } else {
-                    container(fluent::scrollable(list)).max_height(260.0).into()
+                    // **右にスクロールバーの分を空ける**（打鍵の字がバーの下に隠れる）
+                    container(fluent::scrollable(list.padding(iced::Padding {
+                        right: 16.0,
+                        ..iced::Padding::ZERO
+                    })))
+                    .max_height(if self.palette_keys { 420.0 } else { 260.0 })
+                    .into()
                 },
             ]
+            .push(self.palette_keys.then(|| {
+                text("打鍵は 設定 → キー割り当て で変えられます。編集画面 › の行は参照用です。F1 か Esc で閉じる")
+                    .size(11)
+            }))
             .spacing(6),
         )
         .into()
@@ -268,6 +310,7 @@ mod tests {
             accel: accel.to_owned(),
             message: Message::Noop,
             enabled: true,
+            reference: false,
         }
     }
 

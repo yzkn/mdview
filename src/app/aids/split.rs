@@ -28,6 +28,7 @@ fn passive(action: &Action) -> bool {
             | Action::ScrollToRow { .. }
             | Action::ScrollXTo { .. }
             | Action::WrapColumns(_)
+            | Action::HoverLink(_)
             | Action::Ime(ImeAction::Opened | ImeAction::Closed)
     )
 }

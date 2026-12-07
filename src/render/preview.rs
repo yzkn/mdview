@@ -131,6 +131,8 @@ pub enum PreviewAction {
     /// リンクを押した（v2.1.0 R-19）。**押した文字しか分からない**ので、
     /// アプリ側がブロックの原文から先を拾い直す
     LinkClicked { block: usize, text: String },
+    /// ポインタがリンクの上に入った・出た（v3.5.1。ブロック番号と見えている文字）。入れ替わったときだけ
+    LinkHover(Option<(usize, String)>),
     /// 文字を選び終わった（v2.2.0）。**選んだ文字そのもの**（何も選んでいなければ `None`）。
     ///
     /// 写すのはアプリ側（`Ctrl + C`・編集 → コピー）。どちらを写すかを決めるのがアプリだから
@@ -378,6 +380,8 @@ struct State {
     hover_figure: Option<usize>,
     /// ポインタが上にあるコードブロック（v2.4.0 R-04 b。コピーのボタンを出す）
     hover_code: Option<usize>,
+    /// ポインタが上にあるリンク（v3.5.1。行き先を出す）
+    hover_link: Option<(usize, String)>,
     /// 写したコードブロックと時刻（**少しの間だけ印を出す**）
     copied: Option<(usize, std::time::Instant)>,
     /// 小窓を開いている図・数式の、いまの原文が描けていればその中身（v2.5.1 R-01）
@@ -401,6 +405,7 @@ impl Default for State {
             revealed: None,
             hover_figure: None,
             hover_code: None,
+            hover_link: None,
             copied: None,
             zoom_carry: 0.0,
             figure_drawn: None,
@@ -1525,6 +1530,18 @@ where
             }
 
             Event::Mouse(mouse::Event::CursorMoved { .. }) => {
+                // **リンクの上に乗ったら、行き先を出す**（v3.5.1）。入れ替わったときだけ知らせる
+                let link = cursor
+                    .position()
+                    .filter(|point| bounds.contains(*point))
+                    .and_then(|point| self.link_under(tree, bounds, point));
+                {
+                    let state = tree.state.downcast_mut::<State>();
+                    if link != state.hover_link {
+                        state.hover_link = link.clone();
+                        shell.publish((self.on_action)(PreviewAction::LinkHover(link)));
+                    }
+                }
                 // **図の上にいる間だけ、拡大のボタンを出す**（v2.4.0 R-04）
                 if self.figure_button {
                     let state = tree.state.downcast_mut::<State>();

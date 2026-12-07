@@ -336,6 +336,12 @@ pub enum Command {
     Find,
     /// 単語単位で探すかの切り替え（v3 R-09）
     FindWholeWord,
+    /// 次の一致・前の一致へ（v3.5.1。検索の欄の Enter は改行になった）
+    FindNext,
+    FindPrevious,
+    /// 置換・すべて置換（v3.5.1。置換の欄の Enter は改行になった）
+    ReplaceOne,
+    ReplaceAll,
     GotoLine,
     MatchBracket,
     ClosingBracket,
@@ -434,7 +440,7 @@ pub enum Command {
 }
 
 impl Command {
-    pub const ALL: [Command; 137 + crate::app::aids::AidCommand::ALL.len()] = [
+    pub const ALL: [Command; 141 + crate::app::aids::AidCommand::ALL.len()] = [
         Self::New,
         Self::NewWindow,
         Self::Open,
@@ -466,6 +472,10 @@ impl Command {
         Self::FormatTable,
         Self::Find,
         Self::FindWholeWord,
+        Self::FindNext,
+        Self::FindPrevious,
+        Self::ReplaceOne,
+        Self::ReplaceAll,
         Self::GotoLine,
         Self::MatchBracket,
         Self::ClosingBracket,
@@ -638,6 +648,10 @@ impl Command {
             Self::FormatTable => "format_table",
             Self::Find => "find",
             Self::FindWholeWord => "find_whole_word",
+            Self::FindNext => "find_next",
+            Self::FindPrevious => "find_previous",
+            Self::ReplaceOne => "replace_one",
+            Self::ReplaceAll => "replace_all",
             Self::GotoLine => "goto_line",
             Self::MatchBracket => "match_bracket",
             Self::ClosingBracket => "closing_bracket",
@@ -775,6 +789,10 @@ impl Command {
             Self::FormatTable => "表を整形",
             Self::Find => "検索・置換",
             Self::FindWholeWord => "検索を単語単位にする（切り替え）",
+            Self::FindNext => "次を検索",
+            Self::FindPrevious => "前を検索",
+            Self::ReplaceOne => "置換（1 件）",
+            Self::ReplaceAll => "すべて置換",
             Self::GotoLine => "指定行へジャンプ",
             Self::MatchBracket => "対応する括弧へ",
             Self::ClosingBracket => "閉じ括弧へ移動",
@@ -833,7 +851,7 @@ impl Command {
             Self::DemoteHeading => "見出しの段を下げる",
             Self::SectionUp => "節を上へ動かす",
             Self::SectionDown => "節を下へ動かす",
-            Self::FocusMode => "集中モード",
+            Self::FocusMode => "集中",
             Self::Palette => "コマンドパレット",
             Self::Present => "発表（スライド）",
             Self::TableAddRow => "表に行を足す",
@@ -889,6 +907,10 @@ impl Command {
             Self::FormatTable => &["Shift+Alt+F"],
             Self::Find => &["Ctrl+F"],
             Self::FindWholeWord => &["Alt+W"],
+            Self::FindNext => &["F3"],
+            Self::FindPrevious => &["Shift+F3"],
+            Self::ReplaceOne => &["Ctrl+Shift+H"],
+            Self::ReplaceAll => &["Ctrl+Alt+H"],
             Self::GotoLine => &["Ctrl+G"],
             Self::MatchBracket => &["Ctrl+]"],
             Self::ClosingBracket => &["Ctrl+Shift+\\"],
@@ -991,6 +1013,10 @@ impl Command {
                 | Self::Settings
                 | Self::Find
                 | Self::FindWholeWord
+                | Self::FindNext
+                | Self::FindPrevious
+                | Self::ReplaceOne
+                | Self::ReplaceAll
                 | Self::ZoomIn
                 | Self::ZoomOut
                 | Self::ZoomReset
@@ -1055,6 +1081,10 @@ impl Command {
             Self::FormatTable => Message::FormatTable,
             Self::Find => Message::OpenSearch,
             Self::FindWholeWord => Message::ToggleWholeWord,
+            Self::FindNext => Message::SearchStep(true),
+            Self::FindPrevious => Message::SearchStep(false),
+            Self::ReplaceOne => Message::ReplaceKey(false),
+            Self::ReplaceAll => Message::ReplaceKey(true),
             Self::GotoLine => Message::OpenGoto,
             Self::MatchBracket => Message::MatchBracket,
             Self::ClosingBracket => Message::ClosingBracket,
@@ -1139,7 +1169,7 @@ impl Command {
         }
     }
 
-    fn from_id(id: &str) -> Option<Self> {
+    pub(in crate::app) fn from_id(id: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|command| command.id() == id)
     }
 }

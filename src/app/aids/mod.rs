@@ -46,6 +46,8 @@ use iced::Task;
 use super::App;
 use crate::render::{Action, ChangeKind, Message};
 
+pub(super) use macros::display_name as macro_name;
+pub(super) use screen::with_sticky;
 pub(super) use search_aids::replace_input_id;
 
 /// 割り当てのある操作（キー割り当て・メニュー・コマンドパレットから呼ぶ）
@@ -194,7 +196,7 @@ impl AidCommand {
             Self::ToggleOverwrite => "上書きモード",
             Self::TrimTrailing => "行末の空白を消す",
             Self::MacroRecord => "マクロの記録を始める・終える",
-            Self::MacroPlay => "マクロを再生",
+            Self::MacroPlay => "直前のマクロを再生",
             Self::ExpandSelection => "選択範囲を広げる",
             Self::ShrinkSelection => "選択範囲を狭める",
             Self::DocumentStats => "文書の統計",
@@ -318,6 +320,14 @@ pub enum Aid {
     OtherPane(Action),
     /// マクロの何手目を流すか（R-19。再生の途中）
     MacroStep(usize),
+    /// 記録を終えたマクロの名前・説明の欄に打った・保存する・保存しない（v3.5.1）
+    MacroTitle(String),
+    MacroDescription(String),
+    MacroSave,
+    MacroDiscard,
+    /// 保存したマクロを再生する・削除する（v3.5.1。番号は保存した並び）
+    MacroPlaySaved(usize),
+    MacroDelete(usize),
     /// 字数を数え終わった（v3.5.0 R-05。数えた本文の版と結果）
     Counts {
         version: u64,
@@ -363,9 +373,14 @@ impl Aid {
             | Aid::SaveCopyPicked(_)
             | Aid::ClipboardCompare(_) => Route::Pass,
             // マクロは流し直す 1 手ずつが振り分けを通る
-            Aid::Run(AidCommand::MacroRecord | AidCommand::MacroPlay) | Aid::MacroStep(_) => {
-                Route::Pass
-            }
+            Aid::Run(AidCommand::MacroRecord | AidCommand::MacroPlay)
+            | Aid::MacroStep(_)
+            | Aid::MacroTitle(_)
+            | Aid::MacroDescription(_)
+            | Aid::MacroSave
+            | Aid::MacroDiscard
+            | Aid::MacroPlaySaved(_)
+            | Aid::MacroDelete(_) => Route::Pass,
             Aid::Run(_) | Aid::OtherPane(_) => Route::Blocked,
         }
     }
@@ -408,7 +423,13 @@ impl Aid {
             | Aid::RenamePicked(_)
             | Aid::SaveCopyPicked(_)
             | Aid::ClipboardCompare(_)
-            | Aid::MacroStep(_) => false,
+            | Aid::MacroStep(_)
+            | Aid::MacroTitle(_)
+            | Aid::MacroDescription(_)
+            | Aid::MacroSave
+            | Aid::MacroDiscard
+            | Aid::MacroPlaySaved(_)
+            | Aid::MacroDelete(_) => false,
         }
     }
 }
@@ -512,8 +533,7 @@ impl App {
             Aid::Run(command) => return self.run_aid(command),
             Aid::HistoryKey { older } => return self.history_key(older),
             Aid::History { replace, older } => {
-                self.step_history(replace, older);
-                if !replace {
+                if self.step_history(replace, older) && !replace {
                     return self.run_search();
                 }
             }
@@ -521,6 +541,12 @@ impl App {
             Aid::ChangeMarks { version, marks } => self.accept_change_marks(version, marks),
             Aid::OtherPane(action) => return self.other_pane(action),
             Aid::MacroStep(index) => return self.macro_step(index),
+            Aid::MacroTitle(title) => self.macro_title_input(title),
+            Aid::MacroDescription(text) => self.macro_description_input(text),
+            Aid::MacroSave => return self.save_macro(),
+            Aid::MacroDiscard => return self.discard_macro(),
+            Aid::MacroPlaySaved(index) => return self.play_saved_macro(index),
+            Aid::MacroDelete(index) => self.delete_saved_macro(index),
             Aid::Counts { version, counts } => self.accept_counts(version, counts),
             Aid::PastedHtml(markdown) => return self.pasted_html(markdown),
             Aid::PlainText(text) => self.pasted_plain(text),
@@ -553,7 +579,7 @@ impl App {
             AidCommand::MatchList => self.aids.match_list = !self.aids.match_list,
             AidCommand::ToggleOverwrite => self.aids.overwrite = !self.aids.overwrite,
             AidCommand::TrimTrailing => self.trim_trailing(),
-            AidCommand::MacroRecord => self.toggle_macro_recording(),
+            AidCommand::MacroRecord => return self.toggle_macro_recording(),
             AidCommand::MacroPlay => return self.play_macro(),
             AidCommand::ExpandSelection => self.expand_selection(),
             AidCommand::ShrinkSelection => self.shrink_selection(),
@@ -616,7 +642,8 @@ impl App {
             split: self.aids.split.is_some(),
             overwrite: self.aids.overwrite,
             recording: self.aids.macros.recording(),
-            has_macro: self.aids.macros.has_macro(),
+            // 保存したものがあれば再生できる（v3.5.1）
+            has_macro: self.aids.macros.has_macro() || !self.settings.macros.is_empty(),
         }
     }
 

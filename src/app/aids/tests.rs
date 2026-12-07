@@ -440,6 +440,22 @@ fn a_macro_is_recorded_and_played() {
     assert_eq!(text(&app), "a\na!\nb\n");
     assert!(app.aids.macros.has_macro());
 
+    // 記録を終えたら名前を聞く（v3.5.1）。聞いている間は再生しない
+    assert!(app.aids.macros.naming.is_some());
+    let _ = app.update(Message::Aid(Aid::MacroTitle(
+        "行を複製して感嘆符".to_owned(),
+    )));
+    let _ = app.update(Message::Aid(Aid::MacroDescription("説明".to_owned())));
+    let _ = app.update(Message::Aid(Aid::MacroSave));
+    assert!(app.aids.macros.naming.is_none());
+    let saved = &app.settings.macros[0];
+    assert_eq!(saved.title, "行を複製して感嘆符");
+    assert_eq!(saved.description, "説明");
+    assert_eq!(
+        saved.steps,
+        ["command:duplicate_line", "move:line_end", "insert:!"]
+    );
+
     // 再生は 1 手ずつ流す（仕事の連なりの代わりに、手で順に流す）
     app.editor.place_caret(2, 0);
     let _ = app.update(AidCommand::MacroPlay.message());
@@ -447,4 +463,34 @@ fn a_macro_is_recorded_and_played() {
         let _ = app.update(Message::Aid(Aid::MacroStep(step)));
     }
     assert_eq!(text(&app), "a\na!\nb\nb!\n");
+
+    // 起動し直した形（直前のものが無い）でも、保存したものを再生できる
+    app.aids.macros = Default::default();
+    app.editor.place_caret(0, 0);
+    let _ = app.update(Message::Aid(Aid::MacroPlaySaved(0)));
+    for step in 1..=3 {
+        let _ = app.update(Message::Aid(Aid::MacroStep(step)));
+    }
+    assert_eq!(text(&app), "a\na!\na!\nb\nb!\n");
+
+    // 削除する
+    let _ = app.update(Message::Aid(Aid::MacroDelete(0)));
+    assert!(app.settings.macros.is_empty());
+}
+
+/// 名前を聞かれて「保存しない」を選べば残さない。何も覚えなければ聞かない（v3.5.1）
+#[test]
+fn a_macro_can_be_left_unsaved() {
+    let mut app = app_with("a\n");
+    let record = AidCommand::MacroRecord.message();
+    let _ = app.update(record.clone());
+    let _ = app.update(record.clone());
+    assert!(app.aids.macros.naming.is_none(), "0 手では聞かない");
+    let _ = app.update(record.clone());
+    typed(&mut app, "x");
+    let _ = app.update(record);
+    let _ = app.update(Message::Aid(Aid::MacroDiscard));
+    assert!(app.aids.macros.naming.is_none());
+    assert!(app.settings.macros.is_empty());
+    assert!(app.aids.macros.has_macro(), "この起動の間は再生できる");
 }

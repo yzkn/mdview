@@ -48,6 +48,10 @@ pub struct SearchState {
     pub jump_after: bool,
     /// 選んだ範囲の中だけで探す（v3.4.0 R-03。バイト）。**編集に合わせてずらす**（`App::shift_aids`）
     pub scope: Option<std::ops::Range<usize>>,
+    /// 探し始める位置（v3.5.1。バイト）。欄に打つ間は動かさない（VS Code と同じ）
+    pub origin: Option<usize>,
+    /// 最後に一致へ移したときの選択（v3.5.1）。いまの選択がこれと違えば、利用者が動かしたとみて起点を取り直す
+    pub landed: Option<std::ops::Range<usize>>,
 }
 
 impl SearchState {
@@ -118,6 +122,51 @@ impl SearchState {
         plan
     }
 
+    /// 結果を受け取り、**起点かそれより後ろで最初の一致**をいまの一致にする（v3.5.1。無ければ先頭へ回る）
+    pub fn accept_near(&mut self, found: Found, origin: usize) {
+        self.accept(found);
+        if let Some((index, _)) = self.first_from(origin) {
+            self.current = index;
+        }
+    }
+
+    /// `at` かそれより後ろで始まる最初の一致（v3.5.1）。無ければ先頭へ回る（`true` は回ったこと）
+    pub fn first_from(&self, at: usize) -> Option<(usize, bool)> {
+        if self.matches.is_empty() {
+            return None;
+        }
+        let index = self.matches.partition_point(|found| found.start < at);
+        Some(if index < self.matches.len() {
+            (index, false)
+        } else {
+            (0, true)
+        })
+    }
+
+    /// `at` より前で始まる最後の一致（v3.5.1）。無ければ末尾へ回る（`true` は回ったこと）
+    pub fn last_before(&self, at: usize) -> Option<(usize, bool)> {
+        if self.matches.is_empty() {
+            return None;
+        }
+        let index = self.matches.partition_point(|found| found.start < at);
+        Some(if index > 0 {
+            (index - 1, false)
+        } else {
+            (self.matches.len() - 1, true)
+        })
+    }
+
+    /// `range` とちょうど重なる一致の番号（v3.5.1。置換するか・件数に番号を出すかの判断）
+    pub fn match_at(&self, range: &std::ops::Range<usize>) -> Option<usize> {
+        let index = self
+            .matches
+            .partition_point(|found| found.start < range.start);
+        self.matches
+            .get(index)
+            .filter(|found| found.start == range.start && found.end == range.end)
+            .map(|_| index)
+    }
+
     pub fn current_match(&self) -> Option<Match> {
         self.matches.get(self.current).copied()
     }
@@ -136,6 +185,11 @@ impl SearchState {
 
     /// 件数の表示（§8.2 の `3/12`）。
     pub fn label(&self) -> String {
+        self.label_at(true)
+    }
+
+    /// 件数の表示。**選択が一致の上に無ければ番号を `?` にする**（v3.5.1。VS Code と同じ `?/12`）
+    pub fn label_at(&self, on_match: bool) -> String {
         // **書き方の誤りを最優先で出す。** 件数より先に直す必要がある
         if let Some(error) = &self.error {
             return error.clone();
@@ -149,9 +203,14 @@ impl SearchState {
         if self.matches.is_empty() {
             return "見つかりません".to_owned();
         }
+        let number = if on_match {
+            (self.current + 1).to_string()
+        } else {
+            "?".to_owned()
+        };
         format!(
             "{}/{}{}",
-            self.current + 1,
+            number,
             self.matches.len(),
             if self.truncated { "+" } else { "" }
         )
@@ -177,6 +236,33 @@ mod tests {
             truncated: false,
         });
         state
+    }
+
+    /// 起点から最初の一致・前の一致。端では回る（v3.5.1）
+    #[test]
+    fn matches_are_found_from_the_origin() {
+        let mut state = state(0);
+        let at = |start: usize| Match {
+            start,
+            end: start + 1,
+        };
+        state.accept_near(
+            Found {
+                matches: vec![at(10), at(20), at(30)],
+                truncated: false,
+            },
+            15,
+        );
+        assert_eq!(state.current, 1);
+        assert_eq!(state.first_from(0), Some((0, false)));
+        assert_eq!(state.first_from(30), Some((2, false)));
+        assert_eq!(state.first_from(31), Some((0, true)));
+        assert_eq!(state.last_before(20), Some((0, false)));
+        assert_eq!(state.last_before(10), Some((2, true)));
+        assert_eq!(state.match_at(&(20..21)), Some(1));
+        assert_eq!(state.match_at(&(20..22)), None);
+        assert_eq!(state.label_at(false), "?/3");
+        assert_eq!(state.label_at(true), "2/3");
     }
 
     #[test]

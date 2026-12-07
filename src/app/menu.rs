@@ -17,6 +17,8 @@ use crate::render::{FileCommand, Message, ViewMode};
 pub enum Menu {
     File,
     Edit,
+    /// 検索（v3.5.1。編集から分けた）
+    Search,
     View,
     /// 移動（v2.1.0 R-07 / R-18 / R-19 / R-20）
     Go,
@@ -30,9 +32,10 @@ pub enum Menu {
 }
 
 impl Menu {
-    pub const ALL: [Menu; 6] = [
+    pub const ALL: [Menu; 7] = [
         Menu::File,
         Menu::Edit,
+        Menu::Search,
         Menu::View,
         Menu::Go,
         Menu::Plugins,
@@ -47,6 +50,7 @@ impl Menu {
         match self {
             Menu::File => 'F',
             Menu::Edit => 'E',
+            Menu::Search => 'S',
             Menu::View => 'V',
             Menu::Go => 'G',
             Menu::Plugins => 'P',
@@ -65,6 +69,7 @@ impl Menu {
         match self {
             Menu::File => "ファイル",
             Menu::Edit => "編集",
+            Menu::Search => "検索",
             Menu::View => "表示",
             Menu::Go => "移動",
             Menu::Plugins => "プラグイン",
@@ -115,6 +120,34 @@ pub enum Submenu {
     Headings,
     /// 整える（v3 R-05。検査の直し・Markdown を整える）
     Tidy,
+    /// 貼り付け・コピーの形式（v3.5.1。書式なし・履歴から・HTML として）
+    PasteAs,
+    /// コメント（v3.5.1。行・ブロック）
+    Comment,
+    /// ファイルの操作（v3.5.1。名前を変える・コピーを保存・パスをコピー・フォルダーを開く）
+    FileOps,
+    /// 表示モード（v3.5.1。編集・プレビュー・分割・WYSIWYG）
+    ViewMode,
+    /// 表示倍率（v3.5.1。拡大・縮小・等倍に戻す）
+    Zoom,
+    /// ウィンドウ（v3.5.1。常に最前面・集中・発表・読み取り専用）
+    Window,
+    /// 定義と参照（v3.5.1）
+    Definitions,
+    /// ジャンプ（v3.5.1。指定行・括弧・見出し・戻る / 進む）
+    Jump,
+    /// ブックマーク（v3.5.1）
+    Bookmarks,
+    /// 見出しの畳み・開き（v3.5.1）
+    Folding,
+    /// プラグイン 1 つの操作（v3.5.1。番号は読み込んだプラグインの並び）
+    Plugin(usize),
+    /// プラグインの有効・無効の切り替え（v3.5.1）
+    PluginSwitch,
+    /// マクロを再生（v3.5.1。直前のものと保存したもの）
+    MacroPlay,
+    /// 保存したマクロを削除（v3.5.1）
+    MacroDelete,
 }
 
 impl Submenu {
@@ -132,11 +165,26 @@ impl Submenu {
             Submenu::Structure => "リスト・見出しの組み替え",
             Submenu::Open => "開く",
             Submenu::Compare => "比べる",
-            Submenu::Export => "出力",
+            Submenu::Export => "エクスポート",
             Submenu::Caret => "キャレット・選択",
             Submenu::Lines => "行",
             Submenu::Headings => "目次と見出し",
             Submenu::Tidy => "整える",
+            Submenu::PasteAs => "貼り付け・コピーの形式",
+            Submenu::Comment => "コメント",
+            Submenu::FileOps => "ファイルの操作",
+            Submenu::ViewMode => "表示モード",
+            Submenu::Zoom => "表示倍率",
+            Submenu::Window => "ウィンドウ",
+            Submenu::Definitions => "定義と参照",
+            Submenu::Jump => "ジャンプ",
+            Submenu::Bookmarks => "ブックマーク",
+            Submenu::Folding => "見出し",
+            // 見出しにはプラグインの名前を出す（`Plugins::menu_items`）
+            Submenu::Plugin(_) => "プラグイン",
+            Submenu::PluginSwitch => "有効・無効の切り替え",
+            Submenu::MacroPlay => "マクロを再生",
+            Submenu::MacroDelete => "保存したマクロを削除",
         }
     }
 }
@@ -145,7 +193,7 @@ impl Submenu {
 ///
 /// **項目そのものは平らな並び（`flat_items`）に書いたまま**にし、ここで名前で拾ってまとめる。打鍵・押せるか・印は
 /// 平らな並びの作りをそのまま使う。見出しは「置く所の項目」の位置に出す（比べるは出力の前に置く）
-const GROUPS: [(Menu, Submenu, &str, &[&str]); 7] = [
+const GROUPS: [(Menu, Submenu, &str, &[&str]); 17] = [
     (
         Menu::File,
         Submenu::Open,
@@ -160,7 +208,7 @@ const GROUPS: [(Menu, Submenu, &str, &[&str]); 7] = [
     (
         Menu::File,
         Submenu::Compare,
-        "PDF に出力…",
+        "ファイルを比べる…",
         &[
             "ファイルを比べる…",
             "アプリ内で選んで比べる…",
@@ -231,6 +279,104 @@ const GROUPS: [(Menu, Submenu, &str, &[&str]); 7] = [
         "検査の直しをまとめて当てる",
         &["検査の直しをまとめて当てる", "Markdown を整える"],
     ),
+    // --- v3.5.1: 直下の項目を減らす
+    (
+        Menu::File,
+        Submenu::FileOps,
+        "ファイルの名前を変える…",
+        &[
+            "ファイルの名前を変える…",
+            "コピーを保存…",
+            "ファイルのパスをコピー",
+            "保存先のフォルダーを開く",
+        ],
+    ),
+    (
+        Menu::Edit,
+        Submenu::PasteAs,
+        "書式なしで貼り付け",
+        &[
+            "書式なしで貼り付け",
+            "クリップボードの履歴から貼り付け",
+            "HTML として写す",
+        ],
+    ),
+    (
+        Menu::Edit,
+        Submenu::Comment,
+        "行コメントの切替",
+        &["行コメントの切替", "ブロックコメントの切替"],
+    ),
+    (
+        Menu::View,
+        Submenu::ViewMode,
+        "編集",
+        &["編集", "プレビュー", "分割", "WYSIWYG"],
+    ),
+    (
+        Menu::View,
+        Submenu::Zoom,
+        "拡大",
+        &["拡大", "縮小", "等倍に戻す"],
+    ),
+    (
+        Menu::View,
+        Submenu::Window,
+        "常に最前面に表示",
+        &[
+            "常に最前面に表示",
+            "集中",
+            "発表（スライド）",
+            "読み取り専用",
+        ],
+    ),
+    (
+        Menu::Go,
+        Submenu::Definitions,
+        "定義へ移動",
+        &[
+            "定義へ移動",
+            "型定義へ移動",
+            "宣言へ移動",
+            "実装へ移動",
+            "参照を探す",
+        ],
+    ),
+    (
+        Menu::Go,
+        Submenu::Jump,
+        "指定行へジャンプ…",
+        &[
+            "指定行へジャンプ…",
+            "見出しへ移動…",
+            "前の見出しへ",
+            "次の見出しへ",
+            "対応する括弧へ",
+            "閉じ括弧へ移動",
+        ],
+    ),
+    (
+        Menu::Go,
+        Submenu::Bookmarks,
+        "ブックマークを付ける・外す",
+        &[
+            "ブックマークを付ける・外す",
+            "次のブックマーク",
+            "前のブックマーク",
+            "ブックマークをすべて外す",
+        ],
+    ),
+    (
+        Menu::Go,
+        Submenu::Folding,
+        "この見出しを畳む",
+        &[
+            "この見出しを畳む",
+            "この見出しを開く",
+            "すべて畳む",
+            "すべて開く",
+        ],
+    ),
 ];
 
 /// まとめた見出しの割り当て文字（同じメニューの中で重ねない）
@@ -243,13 +389,27 @@ fn group_access(which: Submenu) -> Option<char> {
         Submenu::Lines => Some('L'),
         Submenu::Headings => Some('H'),
         Submenu::Tidy => Some('Y'),
+        Submenu::FileOps => Some('F'),
+        Submenu::PasteAs => Some('O'),
+        Submenu::Comment => Some('M'),
+        Submenu::ViewMode => Some('M'),
+        Submenu::Zoom => Some('Z'),
+        Submenu::Window => Some('N'),
+        Submenu::Definitions => Some('D'),
+        Submenu::Jump => Some('J'),
+        Submenu::Bookmarks => Some('B'),
+        Submenu::Folding => Some('H'),
         _ => None,
     }
 }
 
+/// 項目の名前。**変わる部分（`等倍に戻す（いま 110%）` の「（いま…）」）は除く**（まとまりに名前で入れるため）
 fn label_of(item: &Item) -> Option<&str> {
     match item {
-        Item::Action { label, .. } => Some(label.as_str()),
+        Item::Action { label, .. } => Some(match label.find("（いま") {
+            Some(at) => label[..at].trim_end(),
+            None => label.as_str(),
+        }),
         _ => None,
     }
 }
@@ -261,7 +421,7 @@ fn label_of(item: &Item) -> Option<&str> {
 const CONTEXT: [(Menu, &[Menu], &[&str]); 2] = [
     (
         Menu::EditorContext,
-        &[Menu::Edit, Menu::Go],
+        &[Menu::Edit, Menu::Search, Menu::Go],
         &[
             "取り消し",
             "やり直し",
@@ -271,13 +431,14 @@ const CONTEXT: [(Menu, &[Menu], &[&str]); 2] = [
             "貼り付け",
             "すべて選択",
             "|",
+            "検索・置換…",
+            "選んだ文字に印を付ける（目 grep）",
+            "|",
             "書式",
             "表",
             "選んだ範囲を変換",
             "|",
             "リンクを開く",
-            "選んだ文字に印を付ける（目 grep）",
-            "検索・置換…",
         ],
     ),
     (
@@ -298,11 +459,168 @@ const CONTEXT: [(Menu, &[Menu], &[&str]); 2] = [
     ),
 ];
 
+/// メニューバーの上の階層の並び（v3.5.1。名前で拾う。`|` は区切り線）。
+///
+/// **よく使うものを上に、似たものを隣に。** 項目を作る所（`flat_items`）の順には頼らない。
+/// 表に無い名前（プラグインが足したものなど）は末尾に回す。元に無い名前（設定で隠した表など）は飛ばす
+const ARRANGE: [(Menu, &[&str]); 5] = [
+    (
+        Menu::File,
+        &[
+            "新規",
+            "新しいウィンドウ",
+            "開く",
+            "最近使ったファイル",
+            "|",
+            "上書き保存",
+            "名前を付けて保存…",
+            "BOM を付けて保存",
+            "文字コード・改行コード…",
+            "ファイルの操作",
+            "|",
+            "比べる",
+            "エクスポート",
+            "|",
+            "設定…",
+            "|",
+            "終了",
+        ],
+    ),
+    (
+        Menu::Edit,
+        &[
+            "取り消し",
+            "やり直し",
+            "|",
+            "切り取り",
+            "コピー",
+            "貼り付け",
+            "貼り付け・コピーの形式",
+            "|",
+            "すべて選択",
+            "キャレット・選択",
+            "|",
+            "書式",
+            "リスト・見出しの組み替え",
+            "表",
+            "目次と見出し",
+            "コメント",
+            "|",
+            "行",
+            "選んだ範囲を変換",
+            "整える",
+            "|",
+            "スニペットを入れる…",
+            "単語の補完",
+            "日付・時刻を挿入",
+            "|",
+            "マクロの記録を始める・終える",
+            "マクロを再生",
+            "保存したマクロを削除",
+        ],
+    ),
+    (
+        Menu::Search,
+        &[
+            "検索・置換…",
+            "次を検索",
+            "前を検索",
+            "|",
+            "置換（1 件）",
+            "すべて置換",
+            "|",
+            "選んだ範囲の中で探す（切り替え）",
+            "検索を単語単位にする（切り替え）",
+            "|",
+            "一致の一覧（検索バー）",
+            "選んだ文字に印を付ける（目 grep）",
+        ],
+    ),
+    (
+        Menu::View,
+        &[
+            "コマンドパレット…",
+            "|",
+            "表示モード",
+            "|",
+            "目次",
+            "スクロール同期",
+            "編集画面を上下に分ける",
+            "空白・タブ・改行を表示",
+            "|",
+            "表示倍率",
+            "ウィンドウ",
+            "|",
+            "文書の統計",
+            "Markdown の検査の一覧",
+        ],
+    ),
+    (
+        Menu::Go,
+        &[
+            "戻る",
+            "進む",
+            "|",
+            "ジャンプ",
+            "ブックマーク",
+            "定義と参照",
+            "|",
+            "見出し",
+            "|",
+            "リンクを開く",
+            "リンク切れを検査",
+        ],
+    ),
+];
+
+/// 上の階層を `ARRANGE` の順に並べ直す（v3.5.1）。続く区切り線・端の区切り線は 1 つにする
+fn arrange(menu: Menu, items: Vec<Item>) -> Vec<Item> {
+    let Some((_, order)) = ARRANGE.iter().find(|entry| entry.0 == menu) else {
+        return items;
+    };
+    let mut rest: Vec<Option<Item>> = items.into_iter().map(Some).collect();
+    let mut out: Vec<Item> = Vec::with_capacity(rest.len());
+    for name in order.iter() {
+        if *name == "|" {
+            out.push(Item::Separator);
+            continue;
+        }
+        if let Some(slot) = rest
+            .iter_mut()
+            .find(|slot| slot.as_ref().and_then(name_of) == Some(*name))
+        {
+            out.extend(slot.take());
+        }
+    }
+    // 表に無いもの（区切り線は除く）は末尾に
+    let unlisted: Vec<Item> = rest
+        .into_iter()
+        .flatten()
+        .filter(|item| !matches!(item, Item::Separator))
+        .collect();
+    if !unlisted.is_empty() {
+        out.push(Item::Separator);
+        out.extend(unlisted);
+    }
+    let mut tidy: Vec<Item> = Vec::with_capacity(out.len());
+    for item in out {
+        let separator = matches!(item, Item::Separator);
+        if separator && (tidy.is_empty() || matches!(tidy.last(), Some(Item::Separator))) {
+            continue;
+        }
+        tidy.push(item);
+    }
+    while matches!(tidy.last(), Some(Item::Separator)) {
+        tidy.pop();
+    }
+    tidy
+}
+
 /// 名前（押せる項目と、下の階層の見出し）
 fn name_of(item: &Item) -> Option<&str> {
     match item {
         Item::Action { label, .. } => Some(label.as_str()),
-        Item::Fold { label, .. } => Some(label),
+        Item::Fold { label, .. } => Some(label.as_str()),
         _ => None,
     }
 }
@@ -376,7 +694,7 @@ fn nest(menu: Menu, flat: Vec<Item>, context: Context<'_>) -> Vec<Item> {
                 .iter()
                 .any(|item| matches!(item, Item::Action { enabled: true, .. }));
             out.push(Item::Fold {
-                label: which.label(),
+                label: which.label().to_owned(),
                 open: context.open_submenu == Some(*which),
                 message: Message::ToggleSubmenu(*which),
                 enabled,
@@ -437,14 +755,16 @@ pub enum Item {
         indent: bool,
         /// 開いている間、この文字を押すと選べる（§7.2）
         access: Option<char>,
+        /// 乗ったときに出す説明（最近使ったファイルのフルパスなど。v3.5.1）
+        tooltip: Option<String>,
     },
     /// 区切り線
     Separator,
     /// 押せない見出し（並びの意味を示す。プラグインの名前も出すので持ち物の文字）
     Heading(String),
-    /// 折りたたみの見出し（押すと開閉する）
+    /// 折りたたみの見出し（押すと開閉する）。**名前は持ち物の文字**（プラグインの名前を出す。v3.5.1）
     Fold {
-        label: &'static str,
+        label: String,
         open: bool,
         message: Message,
         enabled: bool,
@@ -463,7 +783,16 @@ impl Item {
             checked: false,
             indent: false,
             access: None,
+            tooltip: None,
         }
+    }
+
+    /// 乗ったときに出す説明を付ける（v3.5.1）
+    fn tooltip(mut self, value: impl Into<String>) -> Self {
+        if let Item::Action { tooltip, .. } = &mut self {
+            *tooltip = Some(value.into());
+        }
+        self
     }
 
     /// 開いている間に押せる文字を割り当てる（§7.2）。
@@ -563,6 +892,8 @@ pub struct Context<'a> {
     pub plugins: &'a super::plugins::Plugins,
     /// 一般的なエディタに揃える手助けの状態（v3.4.0）
     pub aids: super::aids::MenuState,
+    /// 保存したキーボードマクロ（v3.5.1。新しい順）
+    pub macros: &'a [crate::edit::macros::SavedMacro],
 }
 
 impl Context<'_> {
@@ -573,6 +904,25 @@ impl Context<'_> {
 }
 
 /// 手助けの操作の項目（v3.4.0）。名前・打鍵・押したときのメッセージを `AidCommand` から作る
+/// 保存したマクロの並び（v3.5.1。`タイトル（記録日時）`。説明は乗ったときに出す）
+fn saved_macro_items(context: Context<'_>, message: impl Fn(usize) -> Message) -> Vec<Item> {
+    context
+        .macros
+        .iter()
+        .enumerate()
+        .map(|(index, saved)| {
+            let item = Item::action(crate::app::aids::macro_name(saved), "", message(index))
+                .enabled(!context.aids.recording)
+                .indented();
+            if saved.description.is_empty() {
+                item
+            } else {
+                item.tooltip(saved.description.clone())
+            }
+        })
+        .collect()
+}
+
 fn aid_item(context: &Context<'_>, command: AidCommand) -> Item {
     Item::action(
         command.menu_label(),
@@ -583,7 +933,7 @@ fn aid_item(context: &Context<'_>, command: AidCommand) -> Item {
 
 /// 1 つのメニューの中身（下の階層は見出しだけ。v3 R-05）。
 pub fn items(menu: Menu, context: Context<'_>) -> Vec<Item> {
-    nest(menu, flat_items(menu, context), context)
+    arrange(menu, nest(menu, flat_items(menu, context), context))
 }
 
 /// 1 つのメニューの、**まとめる前の平らな並び**（まとめた下の階層の中身もここに書く）。
@@ -672,7 +1022,7 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
             .enabled(!context.busy)
             .access('U'),
             Item::Fold {
-                label: Submenu::Recent.label(),
+                label: Submenu::Recent.label().to_owned(),
                 open: context.open_submenu == Some(Submenu::Recent),
                 message: Message::ToggleSubmenu(Submenu::Recent),
                 // **1 つも無ければ押せない。** 開いて空では何も伝わらない
@@ -845,14 +1195,14 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
                 )
                 .access('K'),
                 Item::Fold {
-                    label: Submenu::Format.label(),
+                    label: Submenu::Format.label().to_owned(),
                     open: context.open_submenu == Some(Submenu::Format),
                     message: Message::ToggleSubmenu(Submenu::Format),
                     enabled: true,
                     access: Some('S'),
                 },
                 Item::Fold {
-                    label: Submenu::Structure.label(),
+                    label: Submenu::Structure.label().to_owned(),
                     open: context.open_submenu == Some(Submenu::Structure),
                     message: Message::ToggleSubmenu(Submenu::Structure),
                     enabled: true,
@@ -862,7 +1212,7 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
             // **表の整形を切っていたら出さない**（R-16）
             if context.table_format {
                 items.push(Item::Fold {
-                    label: Submenu::Table.label(),
+                    label: Submenu::Table.label().to_owned(),
                     open: context.open_submenu == Some(Submenu::Table),
                     message: Message::ToggleSubmenu(Submenu::Table),
                     enabled: true,
@@ -874,21 +1224,20 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
                 // **変換は選んだ範囲だけに効く。** 文書全体へ効くと、
                 // 押し間違いを取り消すまで気づけない
                 Item::Fold {
-                    label: Submenu::Transform.label(),
+                    label: Submenu::Transform.label().to_owned(),
                     open: context.open_submenu == Some(Submenu::Transform),
                     message: Message::ToggleSubmenu(Submenu::Transform),
                     enabled: context.has_selection,
                     access: Some('V'),
                 },
                 Item::Fold {
-                    label: Submenu::Insert.label(),
+                    label: Submenu::Insert.label().to_owned(),
                     open: context.open_submenu == Some(Submenu::Insert),
                     message: Message::ToggleSubmenu(Submenu::Insert),
                     enabled: true,
                     access: Some('N'),
                 },
                 Item::Separator,
-                Item::action("検索・置換…", c(Command::Find), Message::OpenSearch).access('F'),
                 // **スニペットを一覧から入れる**（v2.3.0 R-08）
                 Item::action(
                     "スニペットを入れる…",
@@ -919,12 +1268,7 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
                     c(Command::UnnumberHeadings),
                     Message::Toc(crate::app::TocCommand::Unnumber),
                 ),
-                // **選んだ文字を目 grep に足す**（v2.3.0 R-05 C-3）
-                Item::action(
-                    "選んだ文字に印を付ける（目 grep）",
-                    c(Command::EyeMarkSelection),
-                    Message::EyeMarkSelection,
-                ),
+                Item::Separator,
                 // 検査の直しとフォーマッター（v2.5.0 R-03）。**メニューから当てない設定なら押せない**
                 Item::action(
                     "検査の直しをまとめて当てる",
@@ -947,11 +1291,72 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
                 // キーボードマクロ（v3.4.0 R-19）。名前は割り当ての画面・コマンドパレットと揃え、記録中は印を付ける
                 Item::Separator,
                 aid_item(&context, AidCommand::MacroRecord).checked(context.aids.recording),
-                aid_item(&context, AidCommand::MacroPlay)
-                    .enabled(context.aids.has_macro && !context.aids.recording),
+                // 再生は下の階層に（v3.5.1。直前のものと、名前を付けて保存したもの）
+                Item::Fold {
+                    label: Submenu::MacroPlay.label().to_owned(),
+                    open: context.open_submenu == Some(Submenu::MacroPlay),
+                    message: Message::ToggleSubmenu(Submenu::MacroPlay),
+                    enabled: context.aids.has_macro && !context.aids.recording,
+                    access: None,
+                },
+                Item::Fold {
+                    label: Submenu::MacroDelete.label().to_owned(),
+                    open: context.open_submenu == Some(Submenu::MacroDelete),
+                    message: Message::ToggleSubmenu(Submenu::MacroDelete),
+                    enabled: !context.macros.is_empty() && !context.aids.recording,
+                    access: None,
+                },
             ]);
             items
         }
+
+        // 検索（v3.5.1。編集メニューから分けた）
+        Menu::Search => vec![
+            Item::action("検索・置換…", c(Command::Find), Message::OpenSearch).access('F'),
+            // 次・前の一致へ（v3.5.1。検索の欄の Enter は改行）
+            Item::action(
+                Command::FindNext.label(),
+                c(Command::FindNext),
+                Command::FindNext.message(),
+            )
+            .access('N'),
+            Item::action(
+                Command::FindPrevious.label(),
+                c(Command::FindPrevious),
+                Command::FindPrevious.message(),
+            )
+            .access('P'),
+            // 置換・すべて置換（v3.5.1。置換の欄が閉じていれば開く）
+            Item::action(
+                Command::ReplaceOne.label(),
+                c(Command::ReplaceOne),
+                Command::ReplaceOne.message(),
+            )
+            .access('R'),
+            Item::action(
+                Command::ReplaceAll.label(),
+                c(Command::ReplaceAll),
+                Command::ReplaceAll.message(),
+            )
+            .access('A'),
+            // 選んだ範囲の中で探す・一致の一覧（v3.4.0 R-03・R-16）
+            aid_item(&context, AidCommand::SearchInSelection).access('S'),
+            aid_item(&context, AidCommand::MatchList).access('L'),
+            Item::action(
+                Command::FindWholeWord.label(),
+                c(Command::FindWholeWord),
+                Command::FindWholeWord.message(),
+            )
+            .access('W'),
+            Item::Separator,
+            // **選んだ文字を目 grep に足す**（v2.3.0 R-05 C-3）
+            Item::action(
+                "選んだ文字に印を付ける（目 grep）",
+                c(Command::EyeMarkSelection),
+                Message::EyeMarkSelection,
+            )
+            .access('M'),
+        ],
 
         Menu::View => vec![
             // **メニューにある操作を名前で探して実行する**（v2.4.0 R-02）
@@ -1050,13 +1455,9 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
             .checked(context.on_top)
             .access('F'),
             // **全画面にして本文だけにする**（v2.3.0 R-13）。Esc でも出られる
-            Item::action(
-                "集中モード",
-                c(Command::FocusMode),
-                Message::ToggleFocusMode,
-            )
-            .checked(context.focus_mode)
-            .access('U'),
+            Item::action("集中", c(Command::FocusMode), Message::ToggleFocusMode)
+                .checked(context.focus_mode)
+                .access('U'),
             // **Marp の文書を 1 枚ずつ全画面で見せる**（v2.4.0 R-07 7c）。Esc で終わる
             Item::action(
                 "発表（スライド）",
@@ -1076,7 +1477,6 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
 
         // 移動（R-07 / R-18 / R-19 / R-20）
         Menu::Go => vec![
-            Item::Heading("定義と参照".to_owned()),
             Item::action(
                 "定義へ移動",
                 c(Command::Definition),
@@ -1173,9 +1573,11 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
                 .access('U'),
         ],
 
-        Menu::Plugins => context
-            .plugins
-            .menu_items(context.keymap, !context.busy && !context.read_only),
+        Menu::Plugins => context.plugins.menu_items(
+            context.keymap,
+            !context.busy && !context.read_only,
+            context.open_submenu,
+        ),
 
         // 右クリックのメニュー。区切り線の重なりは `nest` が 1 つにする
         Menu::EditorContext | Menu::PreviewContext => context_items(menu, context),
@@ -1228,7 +1630,43 @@ pub(super) fn submenu_items(which: Submenu, context: Context<'_>) -> Vec<Item> {
         | Submenu::Caret
         | Submenu::Lines
         | Submenu::Headings
-        | Submenu::Tidy => Vec::new(),
+        | Submenu::Tidy
+        | Submenu::PasteAs
+        | Submenu::Comment
+        | Submenu::FileOps
+        | Submenu::ViewMode
+        | Submenu::Zoom
+        | Submenu::Window
+        | Submenu::Definitions
+        | Submenu::Jump
+        | Submenu::Bookmarks
+        | Submenu::Folding => Vec::new(),
+        // プラグイン 1 つの操作・有効と無効の切り替え（v3.5.1）
+        Submenu::Plugin(index) => {
+            context
+                .plugins
+                .plugin_items(index, context.keymap, !context.busy && !context.read_only)
+        }
+        Submenu::PluginSwitch => context.plugins.switch_items(),
+        Submenu::MacroPlay => {
+            // 直前のマクロ（Ctrl + Shift + E。記録・再生したもの。無ければ保存したうちの最も新しいもの）
+            let mut items = vec![Item::action(
+                AidCommand::MacroPlay.label(),
+                context.accel(Command::Aid(AidCommand::MacroPlay)),
+                AidCommand::MacroPlay.message(),
+            )
+            .indented()];
+            if !context.macros.is_empty() {
+                items.push(Item::Separator);
+            }
+            items.extend(saved_macro_items(context, |index| {
+                Message::Aid(crate::app::aids::Aid::MacroPlaySaved(index))
+            }));
+            items
+        }
+        Submenu::MacroDelete => saved_macro_items(context, |index| {
+            Message::Aid(crate::app::aids::Aid::MacroDelete(index))
+        }),
         Submenu::ReopenAs => crate::io::Encoding::ALL
             .iter()
             .map(|encoding| {
@@ -1277,19 +1715,17 @@ pub(super) fn submenu_items(which: Submenu, context: Context<'_>) -> Vec<Item> {
             })
             .collect(),
         Submenu::Recent => {
+            let labels = recent_labels(context.recent);
             let mut items: Vec<Item> = context
                 .recent
                 .iter()
-                .map(|path| {
-                    // **見えるのは名前だけにする。** 長い共有フォルダのパスは
-                    // メニューの幅を超えて読めない
-                    let label = path
-                        .file_name()
-                        .map(|name| name.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| path.to_string_lossy().into_owned());
+                .zip(labels)
+                .map(|(path, label)| {
+                    // **フルパスは乗ったときに出す**（v3.5.1）。同じ名前のファイルを見分けられる
                     Item::action(label, "", Message::OpenRecent(path.clone()))
                         .enabled(!context.busy)
                         .indented()
+                        .tooltip(path.display().to_string())
                 })
                 .collect();
             // **消す口を末尾に置く**（R-12）
@@ -1404,6 +1840,34 @@ pub(super) fn submenu_items(which: Submenu, context: Context<'_>) -> Vec<Item> {
     }
 }
 
+/// 最近使ったファイルの名前（`recent` と同じ順）。
+///
+/// **見えるのは名前だけにする。** 長い共有フォルダのパスはメニューの幅を超えて読めない。
+/// ただし**同じ名前が 2 つ以上あれば、親のフォルダーの名前を添える**（v3.5.1。フルパスは乗ったときに出す）
+fn recent_labels(recent: &[std::path::PathBuf]) -> Vec<String> {
+    let name = |path: &std::path::PathBuf| {
+        path.file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.to_string_lossy().into_owned())
+    };
+    let names: Vec<String> = recent.iter().map(name).collect();
+    recent
+        .iter()
+        .zip(&names)
+        .map(|(path, label)| {
+            let same = names.iter().filter(|other| *other == label).count();
+            let parent = path
+                .parent()
+                .and_then(|parent| parent.file_name())
+                .map(|parent| parent.to_string_lossy().into_owned());
+            match parent {
+                Some(parent) if same > 1 => format!("{label} — {parent}"),
+                _ => label.clone(),
+            }
+        })
+        .collect()
+}
+
 /// 割り当て文字から、押せる項目のメッセージを探す（§7.2）。
 ///
 /// **押せない項目は選ばない。** 押せるように見えて何も起きないほうが
@@ -1498,6 +1962,7 @@ mod tests {
             read_only: false,
             has_folds: true,
             plugins: plugins(),
+            macros: &[],
             aids: crate::app::aids::MenuState {
                 has_file: true,
                 ..Default::default()
@@ -1593,6 +2058,17 @@ mod tests {
                 Some(Submenu::Format),
                 Some(Submenu::Table),
                 Some(Submenu::Structure),
+                // v3.5.1 で足した下の階層
+                Some(Submenu::PasteAs),
+                Some(Submenu::Comment),
+                Some(Submenu::FileOps),
+                Some(Submenu::ViewMode),
+                Some(Submenu::Zoom),
+                Some(Submenu::Window),
+                Some(Submenu::Definitions),
+                Some(Submenu::Jump),
+                Some(Submenu::Bookmarks),
+                Some(Submenu::Folding),
             ] {
                 let context = Context {
                     open_submenu: open,
@@ -1641,6 +2117,22 @@ mod tests {
         assert!(find_access(Menu::File, busy, 'n').is_none());
     }
 
+    /// **上の階層の項目は、どれも並びの表（`ARRANGE`）に載っている**（v3.5.1。載せ忘れると末尾へ回る）
+    #[test]
+    fn every_top_item_is_arranged() {
+        for (menu, order) in ARRANGE.iter() {
+            let flat = nest(*menu, flat_items(*menu, context()), context());
+            for item in &flat {
+                if let Some(name) = name_of(item) {
+                    assert!(
+                        order.contains(&name),
+                        "{menu:?} の「{name}」が並びの表に無い"
+                    );
+                }
+            }
+        }
+    }
+
     /// 割り当ての無い文字では何も起きない。
     #[test]
     fn an_unassigned_key_finds_nothing() {
@@ -1650,10 +2142,114 @@ mod tests {
     /// 見出しが並ぶ（§7.2）。
     #[test]
     fn the_menu_bar_lists_every_menu() {
-        assert_eq!(Menu::ALL.len(), 6);
+        assert_eq!(Menu::ALL.len(), 7);
         assert_eq!(Menu::File.label(), "ファイル");
         // 右クリックのメニューはメニューバーに並べない
         assert!(!Menu::ALL.iter().any(|menu| menu.is_context()));
+    }
+
+    /// 直下の名前（下の階層の見出しを含む。区切り線は除く）
+    fn top_names(menu: Menu, context: Context<'_>) -> Vec<String> {
+        items(menu, context)
+            .iter()
+            .filter_map(|item| name_of(item).map(str::to_owned))
+            .collect()
+    }
+
+    /// v3.5.1: 直下の項目を減らした。移動は 4 つの下の階層とリンクの操作、表示はモード・倍率・ウィンドウを下の階層に
+    #[test]
+    fn the_menus_are_layered() {
+        assert_eq!(
+            top_names(Menu::Go, context()),
+            [
+                "戻る",
+                "進む",
+                "ジャンプ",
+                "ブックマーク",
+                "定義と参照",
+                "見出し",
+                "リンクを開く",
+                "リンク切れを検査",
+            ]
+        );
+        let view = top_names(Menu::View, context());
+        for fold in ["表示モード", "表示倍率", "ウィンドウ"] {
+            assert!(
+                view.iter().any(|name| name == fold),
+                "{fold} が無い: {view:?}"
+            );
+        }
+        for moved in ["編集", "拡大", "集中", "常に最前面に表示"] {
+            assert!(
+                !view.iter().any(|name| name == moved),
+                "{moved} が直下に残る"
+            );
+        }
+        // 等倍に戻すは名前が変わっても（いま 110%）表示倍率に入る
+        let zoomed = Context {
+            zoom: 1.1,
+            ..context()
+        };
+        assert!(submenu_items(Submenu::Zoom, zoomed).iter().any(
+            |item| matches!(item, Item::Action { label, .. } if label.starts_with("等倍に戻す"))
+        ));
+        // 「集中モード」の「モード」は削った
+        assert!(labels(Menu::View, context()).iter().any(|l| l == "集中"));
+        // 検索は編集から分けた
+        let edit = labels(Menu::Edit, context());
+        assert!(!edit.iter().any(|l| l == "検索・置換…"));
+        let search = labels(Menu::Search, context());
+        for wanted in [
+            "検索・置換…",
+            "選んだ範囲の中で探す（切り替え）",
+            "一致の一覧（検索バー）",
+            "選んだ文字に印を付ける（目 grep）",
+        ] {
+            assert!(search.iter().any(|l| l == wanted), "検索に {wanted} が無い");
+        }
+        // 出力はエクスポート
+        assert!(top_names(Menu::File, context())
+            .iter()
+            .any(|name| name == "エクスポート"));
+    }
+
+    /// 保存したマクロは「マクロを再生」と「保存したマクロを削除」の下に、タイトル（記録日時）で並ぶ（v3.5.1）
+    #[test]
+    fn saved_macros_are_listed() {
+        let macros = [crate::edit::macros::SavedMacro {
+            title: "表を整える".to_owned(),
+            description: "説明".to_owned(),
+            recorded: "2026-12-07 14:05".to_owned(),
+            steps: vec!["key:tab".to_owned()],
+        }];
+        let context = Context {
+            macros: &macros,
+            aids: crate::app::aids::MenuState {
+                has_macro: true,
+                ..Default::default()
+            },
+            ..context()
+        };
+        let play = submenu_items(Submenu::MacroPlay, context);
+        assert!(play.iter().any(|item| matches!(
+            item,
+            Item::Action { label, tooltip: Some(tip), message: Message::Aid(crate::app::aids::Aid::MacroPlaySaved(0)), .. }
+                if label == "表を整える（2026-12-07 14:05）" && tip == "説明"
+        )));
+        assert!(submenu_items(Submenu::MacroDelete, context)
+            .iter()
+            .any(|item| matches!(
+                item,
+                Item::Action {
+                    message: Message::Aid(crate::app::aids::Aid::MacroDelete(0)),
+                    ..
+                }
+            )));
+        // 保存したものが無ければ、削除の下の階層は押せない
+        let fold = items(Menu::Edit, self::context()).into_iter().find(
+            |item| matches!(item, Item::Fold { label, .. } if label == "保存したマクロを削除"),
+        );
+        assert!(matches!(fold, Some(Item::Fold { enabled: false, .. })));
     }
 
     /// 右クリックのメニューに書いた名前は、元のメニューにある（名前を変えたら気づく）
@@ -1736,19 +2332,21 @@ mod tests {
     /// **文字コードと改行コードは 1 つのダイアログにまとめた**（R-04）。
     #[test]
     fn the_encodings_are_one_dialog() {
-        let folds: Vec<&'static str> = items(Menu::File, context())
+        let shown = items(Menu::File, context());
+        let folds: Vec<&str> = shown
             .iter()
             .filter_map(|item| match item {
-                Item::Fold { label, .. } => Some(*label),
+                Item::Fold { label, .. } => Some(label.as_str()),
                 _ => None,
             })
             .collect();
-        // 文字コードの折りたたみは無い（下の階層は、開く・最近使ったファイル・比べる・出力。v3 R-05）
+        // 文字コードの折りたたみは無い（下の階層は、開く・比べる・最近使ったファイル・ファイルの操作・エクスポート。v3.5.1）
         assert_eq!(
             folds,
             [
                 Submenu::Open.label(),
                 Submenu::Recent.label(),
+                Submenu::FileOps.label(),
                 Submenu::Compare.label(),
                 Submenu::Export.label()
             ]
@@ -1842,6 +2440,41 @@ mod tests {
         )));
     }
 
+    /// 最近使ったファイル: 同じ名前は親のフォルダーを添え、フルパスは乗ったときに出す（v3.5.1）
+    #[test]
+    fn recent_files_with_the_same_name_can_be_told_apart() {
+        let recent = [
+            std::path::PathBuf::from("/work/a/README.md"),
+            std::path::PathBuf::from("/work/b/README.md"),
+            std::path::PathBuf::from("/work/b/notes.md"),
+        ];
+        assert_eq!(
+            recent_labels(&recent),
+            ["README.md — a", "README.md — b", "notes.md"]
+        );
+        let open = Context {
+            recent: &recent,
+            ..context()
+        };
+        let shown = submenu_items(Submenu::Recent, open);
+        let tips: Vec<Option<String>> = shown
+            .iter()
+            .filter_map(|item| match item {
+                Item::Action {
+                    message: Message::OpenRecent(_),
+                    tooltip,
+                    ..
+                } => Some(tooltip.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(tips.len(), 3);
+        assert_eq!(
+            tips[1].as_deref(),
+            Some(recent[1].display().to_string().as_str())
+        );
+    }
+
     /// ファイルの操作が一通り入る。
     #[test]
     fn the_file_menu_covers_the_file_operations() {
@@ -1901,7 +2534,7 @@ mod tests {
         assert!(!is_enabled(&find(Menu::Edit, empty, "取り消し")));
         assert!(!is_enabled(&find(Menu::Edit, empty, "やり直し")));
         // 検索はいつでも押せる
-        assert!(is_enabled(&find(Menu::Edit, empty, "検索・置換…")));
+        assert!(is_enabled(&find(Menu::Search, empty, "検索・置換…")));
     }
 
     /// **選んでいないときは切り取り・コピーが押せない**（行ごとに写す設定を切っているとき）。

@@ -32,6 +32,34 @@ pub(super) fn sticky_chain(headings: &[Heading], top_line: usize, max: usize) ->
     chain.split_off(skip)
 }
 
+/// 見出しの帯の地の色。`base` を `background` に `percent`（0〜100）だけ混ぜる。
+///
+/// **透かさずに淡くする。** 帯は本文の上に重ねるので、本当に透かすと下の行の字が
+/// 見出しの字と重なって読めなくなる。地の色と混ぜれば、透かしたのと同じ淡さで不透明のまま出せる
+pub(super) fn band_color(base: iced::Color, background: iced::Color, percent: u32) -> iced::Color {
+    let t = percent.min(100) as f32 / 100.0;
+    let mix = |under: f32, over: f32| under + (over - under) * t;
+    iced::Color::from_rgb(
+        mix(background.r, base.r),
+        mix(background.g, base.g),
+        mix(background.b, base.b),
+    )
+}
+
+/// 編集画面に見出しの帯を重ねる（R-12）。**帯が無くても同じ形（`stack`）で返す。**
+///
+/// 帯の有無で `editor` と `stack![editor, 帯]` を出し分けると、先頭の見出しをまたいで
+/// スクロールするたびにエディタの位置のウィジェットの種類が変わる。iced は種類が違うと
+/// 状態を作り直すため、キャレットの控え（`last_caret`）が消えて「キャレットが動いた」と
+/// みなされ、**キャレットの位置へ飛んでいた**（タッチパッドで上へ送ると末尾へ戻る・少し下へずれる）
+pub(in crate::app) fn with_sticky<'a>(
+    editor: Element<'a, Message>,
+    sticky: Option<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let sticky = sticky.unwrap_or_else(|| iced::widget::Space::new().into());
+    iced::widget::stack![editor, column![sticky].width(Length::Fill)].into()
+}
+
 impl App {
     /// キャレットの送り方（R-11）
     pub(in crate::app) fn caret_scroll_mode(&self) -> crate::render::CaretScroll {
@@ -89,6 +117,9 @@ impl App {
             return None;
         }
         let size = self.editor_sizes().0;
+        // 色は設定から。空・読めなければ配色の強調色（ボタンの色）
+        let chosen = crate::io::palette::parse_hex(&self.settings.aid.sticky_headings_color);
+        let percent = self.settings.aid.sticky_headings_opacity;
         let rows = column(chain.iter().map(|heading| {
             let title = self.line_text(heading.line);
             let indent = f32::from(heading.level.saturating_sub(1)) * 12.0;
@@ -111,12 +142,15 @@ impl App {
         Some(
             container(rows)
                 .width(Length::Fill)
-                .style(|theme: &iced::Theme| {
+                .style(move |theme: &iced::Theme| {
                     let palette = theme.extended_palette();
+                    let base = chosen.unwrap_or(palette.primary.base.color);
+                    let background = palette.background.base.color;
                     container::Style {
-                        background: Some(palette.background.weak.color.into()),
+                        background: Some(band_color(base, background, percent).into()),
                         border: iced::Border {
-                            color: palette.background.strong.color,
+                            // 縁は地より一段濃く（帯の下端が本文と見分けられるように）
+                            color: band_color(base, background, (percent * 2).clamp(30, 100)),
                             width: 1.0,
                             radius: 0.0.into(),
                         },
@@ -162,5 +196,36 @@ mod tests {
         assert_eq!(lines(sticky_chain(&headings, 25, 3)), vec![0, 20]);
         // 出す数を超えたら深いほうを残す
         assert_eq!(lines(sticky_chain(&headings, 12, 2)), vec![5, 10]);
+    }
+
+    /// 濃さ 0 は地の色、100 は選んだ色そのもの、間はその間
+    #[test]
+    fn the_band_mixes_the_color_into_the_background() {
+        let base = iced::Color::from_rgb(1.0, 0.0, 0.0);
+        let background = iced::Color::from_rgb(0.0, 0.0, 1.0);
+        assert_eq!(band_color(base, background, 0), background);
+        assert_eq!(band_color(base, background, 100), base);
+        assert_eq!(band_color(base, background, 250), base);
+        let half = band_color(base, background, 50);
+        assert!((half.r - 0.5).abs() < 1e-6 && (half.b - 0.5).abs() < 1e-6);
+        assert_eq!(half.a, 1.0);
+    }
+
+    /// 帯の有無でエディタの位置のウィジェットの種類と並びが変わらない（変わると状態が作り直される）
+    #[test]
+    fn the_editor_keeps_its_place_with_or_without_the_sticky_band() {
+        let shape = |element: Element<'static, Message>| {
+            let widget = element.as_widget();
+            let children: Vec<_> = widget.children().iter().map(|child| child.tag).collect();
+            (widget.tag(), children)
+        };
+        let without = shape(with_sticky(text("本文").into(), None));
+        let with = shape(with_sticky(
+            text("本文").into(),
+            Some(text("# 見出し").into()),
+        ));
+        assert_eq!(without.0, with.0);
+        // 0 番目（エディタ）は同じ種類のまま
+        assert_eq!(without.1.first(), with.1.first());
     }
 }

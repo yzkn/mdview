@@ -34,6 +34,19 @@ impl AidValue for u32 {
     }
 }
 
+/// 色（`#rrggbb`）。**空は「配色に合わせる」**。読めた色は小文字の `#rrggbb` にそろえる
+impl AidValue for String {
+    fn show(&self) -> String {
+        self.clone()
+    }
+    fn read(value: &str) -> Option<Self> {
+        if value.is_empty() {
+            return Some(String::new());
+        }
+        super::palette::parse_hex(value).map(super::palette::to_hex)
+    }
+}
+
 /// 選ぶ値の型を作る。`値 = ("設定ファイルの字", "画面に出す名前")`
 macro_rules! choice {
     ($(#[$meta:meta])* $name:ident { $($(#[$vmeta:meta])* $variant:ident = ($id:literal, $label:literal)),+ $(,)? }) => {
@@ -167,11 +180,13 @@ pub enum AidKind {
     Choice(&'static [(&'static str, &'static str)]),
     /// 数（範囲）
     Number(RangeInclusive<u32>),
+    /// 色（`#rrggbb`。空なら配色に合わせる）
+    Color,
 }
 
 /// 表から構造体・既定・鍵の一覧・読み書きを作る。
 ///
-/// `鍵: 型 = 既定, 種類, "画面に出す名前"`。種類は `flag`・`choice`・`number(下限..=上限)`
+/// `鍵: 型 = 既定, 種類, "画面に出す名前"`。種類は `flag`・`choice`・`number(下限..=上限)`・`color`（型は `String`）
 macro_rules! aid_settings {
     ($( $(#[$meta:meta])* $key:ident : $ty:ty = $default:expr, $kind:ident $( ( $range:expr ) )?, $label:literal; )+) => {
         /// v3.5.0 の手助けの設定（要件定義書 §2）
@@ -239,6 +254,7 @@ macro_rules! aid_settings {
     (@kind $ty:ty, flag) => { AidKind::Flag };
     (@kind $ty:ty, choice) => { AidKind::Choice(<$ty>::CHOICES) };
     (@kind $ty:ty, number ( $range:expr )) => { AidKind::Number($range) };
+    (@kind $ty:ty, color) => { AidKind::Color };
 }
 
 aid_settings! {
@@ -257,6 +273,12 @@ aid_settings! {
     sticky_headings: bool = true, flag, "画面の外の見出しを上端に出す";
     /// 上端に出す見出しの段の数（R-12）
     sticky_headings_max: u32 = 3, number(1..=6), "上端に出す見出しの数";
+    /// 見出しの帯の色（空なら配色の強調色＝ボタンの色）
+    sticky_headings_color: String = String::new(), color, "見出しの帯の色（空なら配色の強調色）";
+    /// 見出しの帯の色の濃さ（%）。地の色に混ぜる割合
+    sticky_headings_opacity: u32 = 15, number(0..=100), "見出しの帯の色の濃さ（%）";
+    /// 通知を自動で消すまでの秒数（v3.5.1。0 なら消さない。マウスを乗せている間は数えない）
+    notice_timeout: u32 = 10, number(0..=3600), "通知を自動で消すまでの秒数（0 なら消さない）";
 
     // --- 編集補助（打鍵・貼り付け） ---
     /// Enter で前の行の字下げを引き継ぐ（R-01）
@@ -316,7 +338,9 @@ impl AidSettings {
                 continue;
             };
             match Self::kind(key) {
-                Some(AidKind::Choice(_)) => out.push_str(&format!("{key} = \"{value}\"\n")),
+                Some(AidKind::Choice(_) | AidKind::Color) => {
+                    out.push_str(&format!("{key} = \"{value}\"\n"))
+                }
                 _ => out.push_str(&format!("{key} = {value}\n")),
             }
         }
@@ -335,6 +359,7 @@ mod tests {
         assert!(changed.set("auto_indent", "false"));
         assert!(changed.set("reflow_column", "72"));
         assert!(changed.set("file_lock", "\"all\""));
+        assert!(changed.set("sticky_headings_color", "#3366CC"));
         let mut read = AidSettings::default();
         for line in changed.to_toml().lines() {
             let (key, value) = line.split_once('=').unwrap();
@@ -343,6 +368,20 @@ mod tests {
         assert_eq!(read, changed);
         assert_eq!(read.caret_scroll, CaretScroll::Center);
         assert_eq!(read.file_lock, FileLock::All);
+    }
+
+    /// 色は `#rrggbb` か空だけ。読めた色は小文字にそろえる
+    #[test]
+    fn colors_are_hex_or_empty() {
+        let mut settings = AidSettings::default();
+        assert!(settings.set("sticky_headings_color", "3366CC"));
+        assert_eq!(settings.sticky_headings_color, "#3366cc");
+        assert!(!settings.set("sticky_headings_color", "#36c"));
+        assert!(!settings.set("sticky_headings_color", "blue"));
+        assert_eq!(settings.sticky_headings_color, "#3366cc");
+        assert!(settings.set("sticky_headings_color", "\"\""));
+        assert_eq!(settings.sticky_headings_color, "");
+        assert!(!settings.set("sticky_headings_opacity", "101"));
     }
 
     #[test]

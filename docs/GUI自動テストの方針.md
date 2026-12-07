@@ -122,7 +122,7 @@ UIA を使う道具（WinAppDriver・FlaUI・pywinauto など）でできるの�
 
 |場所|ID|役割|
 |---|---|---|
-|メニューバー|`menubar.file` `menubar.edit` `menubar.view` `menubar.go` `menubar.plugins`（v3.2.0） `menubar.help`|button（`checked` は開いているか）|
+|メニューバー|`menubar.file` `menubar.edit` `menubar.search`（v3.5.1） `menubar.view` `menubar.go` `menubar.plugins`（v3.2.0） `menubar.help`|button（`checked` は開いているか）|
 |開いたメニュー|`menu.<見出し>.<番号>`（上から 0 始まり。区切り線と見出しは数えない）。**下の階層の中身は `menu.<見出し>.<上の番号>.<番号>`**（v3。開いていなくても並ぶ。押せば直接動く）|menuitem / submenu（`checked` は開いているか）。`value` は併記の打鍵|
 |ステータスバー|`status`（文字）・`status.encoding`（押すと文字コードのダイアログ）|text / button|
 |本文|`editor` `preview`|document（中身は `text` で取る）|
@@ -143,7 +143,8 @@ UIA を使う道具（WinAppDriver・FlaUI・pywinauto など）でできるの�
 |文字コード・改行コード|`encoding.encoding` `encoding.line_ending`（値は画面の表記: `UTF-8` `Shift_JIS` `LF` `CRLF` など）`encoding.bom`（`"true"` / `"false"`）`encoding.reopen` `encoding.save` `encoding.save_as` `encoding.close`|—|
 |ファイル選択|`browser.directory` `browser.typed`（パスを入れられる）`browser.up` `browser.submit` `browser.cancel` `browser.activate` `browser.entry.<番号>` `browser.encoding`（保存のときは `browser.bom` `browser.line_ending` も）|—|
 |出力範囲|`export.range.<all\|heading\|pages>` `export.from` `export.count` `export.heading.<番号>` `export.destination` `export.browse` `export.start` `export.close`|—|
-|About|`about.seek_note` `about.close`|text / button|
+|About|`about.close`|button|
+|マクロの名前を聞く欄（v3.5.1）|`macro.title` `macro.description` `macro.save` `macro.discard`|textbox / button|
 |設定画面の項目|`settings.item.<設定の鍵>`（値を入れられる）`settings.reset.<設定の鍵>`（既定。既定と同じなら押せない）`settings.use_current_window` `settings.clear_recent` `settings.default_apps` `settings.keys.reset_all` `settings.key.<操作名>.clear`|setting / button|
 |プレビューのリンク|`preview.link.<番号>`（name はリンクの文字）|link|
 |プレビューのブロック（v2.4.0）|`preview.block.<番号>`（編集画面のこの行へ）`preview.figure.<番号>`（拡大して見る）`preview.code.<番号>`（コードを写す）。番号はブロックの番号。設定で切っていれば出ない|button|
@@ -308,3 +309,4 @@ v2.8.0 では、色付け・比べる画面の検索・HTML の表の見た目�
 |2026-10-27|v2.9.0: 設定の分類と既定値でない値の一覧に `html_elements` を足した。足した要素は無い|
 |2026-10-29|v3.0.0: 状態に `carets`、`editor_click` に `word` を足した（マルチカーソル）。状態に `truncated`、要素 `large.open_whole` `large.confirm` `large.cancel` を足した（大きすぎるファイル）。要素 `keys.query` `keys.close` `keys.item.N` を足した（打鍵の一覧）。メニューの下の階層の中身を `menu.<見出し>.<上の番号>.<番号>` で常に並べ、メニューを開いている間の矢印・Enter はメニューの中を動き、Esc は 1 段戻る（`close_menu` は閉じるまで押す）|
 |2026-12-02|右クリックのメニュー: 命令 `context_menu` を足した。開いている間の `open_menu` は `editor-context` / `preview-context`|
+|2026-12-07|v3.5.1: 要素 `keys.query` `keys.close` `keys.item.N` を消した（打鍵の一覧はコマンドパレットに統合。`F1` で `palette.*` が打鍵の順に並ぶ）。`about.seek_note` を消した。メニューバーに `menubar.search` を、マクロの名前の欄 `macro.*` を足した。設定の分類に `notice_timeout` を足した。メニューの上の階層の並びを変えた（`menu.<見出し>.<番号>` の番号が変わる）|

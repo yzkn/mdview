@@ -73,9 +73,9 @@ $cargo = Get-Content (Join-Path $repo 'Cargo.toml') -Encoding UTF8
 $line = $cargo | Where-Object { $_ -match '^version\s*=' } | Select-Object -First 1
 if (-not $line) { Fail 'Cargo.toml から version を取れない' }
 $version = ($line -split '"')[1]
-# **差し替えるのは Cargo.toml の版数から始まるものだけ**（数字の部分を Cargo.toml とずらさない）
+# **差し替えるのは Cargo.toml の版数から始まるもの（頭に「0.」を足して繰り下げたものも）だけ**（数字の部分を Cargo.toml とずらさない）
 if ($DisplayVersion) {
-    if (-not $DisplayVersion.StartsWith($version)) { Fail "-DisplayVersion（$DisplayVersion）が Cargo.toml の版数（$version）で始まらない" }
+    if (-not ($DisplayVersion.StartsWith($version) -or $DisplayVersion.StartsWith("0.$version"))) { Fail "-DisplayVersion（$DisplayVersion）が Cargo.toml の版数（$version）か 0.$version で始まらない" }
     $version = $DisplayVersion
 }
 if (-not $AppName) { $AppName = 'mdview' }

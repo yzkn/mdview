@@ -166,10 +166,23 @@ impl App {
             ]
             .spacing(8)
             .align_y(iced::Alignment::Center),
-            container(fluent::scrollable(list).height(Length::Fixed(140.0)))
-                .padding(2)
-                .style(container::bordered_box),
-            fluent::scrollable(body).height(Length::Fixed(200.0)),
+            container(
+                fluent::scrollable(list)
+                    .width(Length::Fill)
+                    .height(Length::Fixed(140.0))
+            )
+            .width(Length::Fill)
+            .padding(2)
+            .style(container::bordered_box),
+            // **全文の欄も一覧と同じ幅に固定する**（v3.5.1）。中身の長さで幅が変わると見栄えが悪い
+            container(
+                fluent::scrollable(container(body).width(Length::Fill))
+                    .width(Length::Fill)
+                    .height(Length::Fixed(200.0))
+            )
+            .width(Length::Fill)
+            .padding(2)
+            .style(container::bordered_box),
         ]
         .spacing(8)
         .into()

@@ -199,6 +199,16 @@ pub fn input(theme: &Theme, status: input_widget::Status) -> input_widget::Style
     style
 }
 
+/// 複数行の入力欄の型（v3.5.1。検索の欄。入力欄と同じ角）
+pub fn editor_box(
+    theme: &Theme,
+    status: iced::widget::text_editor::Status,
+) -> iced::widget::text_editor::Style {
+    let mut style = iced::widget::text_editor::default(theme, status);
+    style.border.radius = control_radius().into();
+    style
+}
+
 /// 入力欄
 pub fn text_input<'a, M: Clone + 'a>(
     placeholder: &str,

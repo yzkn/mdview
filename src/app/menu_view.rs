@@ -6,6 +6,10 @@
 //! - キーボード: `↑` `↓` で動く・`→` で開く（下の階層が無ければ右のメニューへ）・`←` で閉じる（上の階層なら左のメニューへ）・
 //!   `Enter` で押す・`Esc` で 1 段戻る。いまいる行に色を付ける。割り当て文字は、開いている欄の中から選ぶ
 //!
+//! - **窓に入りきらない欄は巻き上げられる**（v3.5.1）。スクロールバーは出さず、入りきらないときだけ欄の上端・下端に
+//!   `▲` `▼` の行を出す（Firefox のメニューと同じ）。乗っている間は送り続け、押せば数行送る。ホイールでも送れる。
+//!   キーボードで動いたら、いまいる行が見えるところまで送る
+//!
 //! 行の高さは決め打ちにする（見出しの行の縦の位置を計算で求めるため）
 
 use std::time::{Duration, Instant};
@@ -29,6 +33,14 @@ const HEADING: f32 = 24.0;
 const SPACING: f32 = 1.0;
 /// 欄の内側の余白
 const PAD: f32 = 6.0;
+/// 窓の下端との間（欄をここで止める）
+const EDGE: f32 = 8.0;
+/// 巻き上げの `▲` `▼` の行の高さ（v3.5.1）
+const ARROW: f32 = 16.0;
+/// `▲` `▼` に乗っている間、刻み（50ms）ごとに送る量（行の高さに掛ける）
+const HOVER_STEP: f32 = 0.6;
+/// `▲` `▼` を押したときに送る行数
+const PRESS_ROWS: f32 = 3.0;
 /// 乗ってから開く・切り替えるまで待つ時間
 pub const HOVER_DELAY: Duration = Duration::from_millis(300);
 
@@ -71,6 +83,39 @@ fn panel_height(items: &[Item]) -> f32 {
     rows + SPACING * items.len().saturating_sub(1) as f32 + PAD * 2.0
 }
 
+/// `index` の行の上端（欄の中身の上端から。内側の余白は含めない）
+fn row_top(items: &[Item], index: usize) -> f32 {
+    items[..index.min(items.len())]
+        .iter()
+        .map(|item| height_of(item) + SPACING)
+        .sum()
+}
+
+/// 欄を巻き上げる部品の名前（v3.5.1）
+fn scroll_id(sub: bool) -> iced::widget::Id {
+    iced::widget::Id::new(if sub { "menu-sub" } else { "menu-main" })
+}
+
+/// 欄の高さを窓に収める（v3.5.1）。**入りきらなければ `room` に縮め、中を巻き上げる**
+fn fit_height(items: &[Item], room: f32) -> f32 {
+    panel_height(items).min(room.max(row_height() * 3.0 + PAD * 2.0))
+}
+
+/// 巻き上げる欄で、行の見える高さ（上下の `▲` `▼` の行を除く。v3.5.1）
+fn viewport(height: f32) -> f32 {
+    (height - PAD * 2.0 - ARROW * 2.0).max(row_height())
+}
+
+/// 巻き上げられる上限（中身の高さから見える高さを引いたもの）
+fn max_scroll(items: &[Item], height: f32) -> f32 {
+    (panel_height(items) - PAD * 2.0 - viewport(height)).max(0.0)
+}
+
+/// 下の階層の欄の上端（上の階層の欄の上端から）。見出しの行に揃え、**窓の下端からはみ出すなら上へずらす**
+fn sub_top(row: f32, sub_height: f32, room: f32) -> f32 {
+    row.min(room - sub_height).max(0.0)
+}
+
 /// 右クリックのメニューの左上。押した所から右下へ開き、**窓からはみ出すなら左・上へ開く**。
 /// それでも入らなければ窓の端に付ける
 fn context_origin(at: iced::Point, panel: iced::Size, window: iced::Size) -> (f32, f32) {
@@ -102,6 +147,7 @@ fn unindent(items: Vec<Item>) -> Vec<Item> {
                 enabled,
                 checked,
                 access,
+                tooltip,
                 ..
             } => Item::Action {
                 label,
@@ -111,6 +157,7 @@ fn unindent(items: Vec<Item>) -> Vec<Item> {
                 checked,
                 indent: false,
                 access,
+                tooltip,
             },
             other => other,
         })
@@ -180,16 +227,17 @@ impl App {
         let sub = self.menu_sub(&main);
         let main_width = menu_width::panel(&main);
         // **右クリックのメニューは押した所に出す。** 窓の右端・下端にかかるなら内側へ寄せる
-        let (main_left, main_top) = if open.is_context() {
-            context_origin(
-                self.context_at,
-                iced::Size::new(main_width, panel_height(&main)),
-                iced::Size::new(self.window_width, self.window_height),
-            )
+        let (main_left, main_top) = self.menu_origin(open, &main);
+        let main_left = if open.is_context() {
+            main_left
         } else {
-            (6.0 + menu_width::heading_left(index), MENU_BAR_HEIGHT)
+            6.0 + menu_width::heading_left(index)
         };
-        let main_panel = self.menu_panel(main, false, main_width);
+        // 窓の下端までの高さ（v3.5.1。これを超える欄は巻き上げる）
+        let room = self.window_height - main_top - EDGE;
+        let main_height = fit_height(&main, room);
+        let main_scrolls = main_height < panel_height(&main);
+        let main_panel = self.menu_panel(main, false, main_width, main_height);
         let Some((at, items)) = sub else {
             return column![
                 iced::widget::Space::new().height(Length::Fixed(main_top)),
@@ -200,16 +248,19 @@ impl App {
             ]
             .into();
         };
-        // 見出しの行の縦の位置（その行の上の行の高さと間の和）
+        // 見出しの行の縦の位置（その行の上の行の高さと間の和。上の階層を巻き上げていればその分を引き、`▲` の行の分を足す）
         let main_items = self.menu_main(open);
-        let top: f32 = main_items[..at]
-            .iter()
-            .map(|item| height_of(item) + SPACING)
-            .sum();
+        let scrolled = if main_scrolls {
+            self.menu_scroll.0 - ARROW
+        } else {
+            0.0
+        };
         let sub_width = menu_width::panel(&items);
+        let sub_height = fit_height(&items, room);
+        let top = sub_top(row_top(&main_items, at) - scrolled, sub_height, room);
         let sub_panel = column![
             iced::widget::Space::new().height(Length::Fixed(top)),
-            self.menu_panel(items, true, sub_width)
+            self.menu_panel(items, true, sub_width, sub_height)
         ];
         // **窓の右端にかかるなら左へ開く**
         let to_right = main_left + main_width + sub_width <= self.window_width - 4.0;
@@ -233,8 +284,16 @@ impl App {
         .into()
     }
 
-    /// 欄 1 つ（上の階層か下の階層）
-    fn menu_panel(&self, items: Vec<Item>, sub: bool, width: f32) -> Element<'_, Message> {
+    /// 欄 1 つ（上の階層か下の階層）。`height` が中身より低ければ巻き上げられる欄にする（v3.5.1）
+    fn menu_panel(
+        &self,
+        items: Vec<Item>,
+        sub: bool,
+        width: f32,
+        height: f32,
+    ) -> Element<'_, Message> {
+        let scrolls = height < panel_height(&items);
+        let max = max_scroll(&items, height);
         let cursor = self
             .menu_cursor
             .filter(|cursor| cursor.sub == sub)
@@ -248,11 +307,146 @@ impl App {
                 .on_enter(Message::MenuHover { sub, index })
                 .into()
         });
-        container(column(rows).spacing(SPACING))
+        let rows = column(rows).spacing(SPACING);
+        let body: Element<'_, Message> = if scrolls {
+            // **スクロールバーは出さない。** 上下の `▲` `▼` で送る（v3.5.1。Firefox のメニューと同じ）
+            let scrolled = if sub {
+                self.menu_scroll.1
+            } else {
+                self.menu_scroll.0
+            };
+            let list = fluent::scrollable(rows)
+                .id(scroll_id(sub))
+                .direction(iced::widget::scrollable::Direction::Vertical(
+                    iced::widget::scrollable::Scrollbar::hidden(),
+                ))
+                .height(Length::Fixed(viewport(height)))
+                .on_scroll(move |viewport| Message::MenuScrolled {
+                    sub,
+                    y: viewport.absolute_offset().y,
+                });
+            column![
+                scroll_arrow(sub, true, scrolled > 0.5),
+                list,
+                scroll_arrow(sub, false, scrolled < max - 0.5),
+            ]
+            .into()
+        } else {
+            rows.into()
+        };
+        container(body)
             .padding(PAD)
             .width(Length::Fixed(width))
             .style(fluent::menu)
             .into()
+    }
+
+    /// 欄を巻き上げた（v3.5.1）
+    pub(super) fn menu_scrolled(&mut self, sub: bool, y: f32) {
+        if sub {
+            self.menu_scroll.1 = y;
+        } else {
+            self.menu_scroll.0 = y;
+        }
+    }
+
+    /// 上の階層の欄の左上（右クリックのメニューは押した所。メニューバーのものはバーの下）
+    fn menu_origin(&self, open: Menu, main: &[Item]) -> (f32, f32) {
+        if open.is_context() {
+            context_origin(
+                self.context_at,
+                iced::Size::new(
+                    menu_width::panel(main),
+                    fit_height(main, self.window_height - EDGE * 2.0),
+                ),
+                iced::Size::new(self.window_width, self.window_height),
+            )
+        } else {
+            (0.0, MENU_BAR_HEIGHT)
+        }
+    }
+
+    /// 欄の中身と高さ（`sub` なら下の階層の欄。開いていなければ `None`）
+    fn menu_panel_size(&self, sub: bool) -> Option<(Vec<Item>, f32)> {
+        let open = self.open_menu?;
+        let main = self.menu_main(open);
+        let room = self.window_height - self.menu_origin(open, &main).1 - EDGE;
+        let items = if sub { self.menu_sub(&main)?.1 } else { main };
+        let height = fit_height(&items, room);
+        Some((items, height))
+    }
+
+    /// 欄を `delta` だけ送る（v3.5.1。`▲` `▼`）。端で止める
+    fn menu_scroll_by(&mut self, sub: bool, delta: f32) -> Task<Message> {
+        let Some((items, height)) = self.menu_panel_size(sub) else {
+            return Task::none();
+        };
+        if height >= panel_height(&items) {
+            return Task::none();
+        }
+        let now = if sub {
+            self.menu_scroll.1
+        } else {
+            self.menu_scroll.0
+        };
+        let to = (now + delta).clamp(0.0, max_scroll(&items, height));
+        if (to - now).abs() < 0.01 {
+            return Task::none();
+        }
+        self.menu_scrolled(sub, to);
+        iced::widget::operation::scroll_to(
+            scroll_id(sub),
+            iced::widget::operation::AbsoluteOffset {
+                x: None,
+                y: Some(to),
+            },
+        )
+    }
+
+    /// `▲` `▼` を押した（数行送る）
+    pub(super) fn menu_arrow_press(&mut self, sub: bool, up: bool) -> Task<Message> {
+        let step = row_height() * PRESS_ROWS;
+        self.menu_scroll_by(sub, if up { -step } else { step })
+    }
+
+    /// `▲` `▼` に乗った・離れた（乗っている間は刻みごとに送る）
+    pub(super) fn menu_arrow_hover(&mut self, arrow: Option<(bool, bool)>) {
+        self.menu_arrow = arrow;
+    }
+
+    /// いまいる行が見えるところまで欄を送る（v3.5.1。キーボードで動いたとき。巻き上げない欄では何も起きない）
+    fn reveal_row(&self, items: &[Item], sub: bool, index: usize) -> Task<Message> {
+        let Some(open) = self.open_menu else {
+            return Task::none();
+        };
+        let main = self.menu_main(open);
+        let room = self.window_height - self.menu_origin(open, &main).1 - EDGE;
+        let height = fit_height(items, room);
+        if height >= panel_height(items) {
+            return Task::none();
+        }
+        let view = viewport(height);
+        let scrolled = if sub {
+            self.menu_scroll.1
+        } else {
+            self.menu_scroll.0
+        };
+        let top = row_top(items, index);
+        let bottom = top + items.get(index).map(height_of).unwrap_or(0.0);
+        let to = if top < scrolled {
+            top
+        } else if bottom > scrolled + view {
+            bottom - view
+        } else {
+            return Task::none();
+        };
+        iced::widget::operation::scroll_to(
+            scroll_id(sub),
+            iced::widget::operation::AbsoluteOffset {
+                x: None,
+                y: Some(to.max(0.0)),
+            },
+        )
     }
 
     /// 行に乗った。いまいる行にし、上の階層なら**少し待ってから**下の階層を開く・閉じる
@@ -285,14 +479,25 @@ impl App {
         }
     }
 
-    /// 待ちの刻み。時間が来ていれば下の階層を切り替える
-    pub(super) fn menu_tick(&mut self) {
+    /// 待ちの刻み。時間が来ていれば下の階層を切り替える。`▲` `▼` に乗っていれば送る（v3.5.1）
+    pub(super) fn menu_tick(&mut self) -> Task<Message> {
+        let scroll = match self.menu_arrow {
+            Some((sub, up)) => {
+                let step = row_height() * HOVER_STEP;
+                self.menu_scroll_by(sub, if up { -step } else { step })
+            }
+            None => Task::none(),
+        };
         if let Some((target, due)) = self.menu_pending {
             if Instant::now() >= due {
+                if self.open_submenu != target {
+                    self.menu_scroll.1 = 0.0;
+                }
                 self.open_submenu = target;
                 self.menu_pending = None;
             }
         }
+        scroll
     }
 
     /// メニューを開いた・閉じた（いまいる行と待ちを捨てる）
@@ -300,6 +505,8 @@ impl App {
         self.menu_cursor = None;
         self.menu_pending = None;
         self.open_submenu = None;
+        self.menu_scroll = (0.0, 0.0);
+        self.menu_arrow = None;
     }
 
     /// メニューを開いている間のキー
@@ -322,6 +529,10 @@ impl App {
                 };
                 let next = step(items, index, key == MenuKey::Down);
                 self.menu_cursor = next.map(|index| MenuCursor { sub: in_sub, index });
+                // 窓に入りきらない欄なら、いまいる行が見えるところまで送る（v3.5.1）
+                if let Some(at) = next {
+                    return self.reveal_row(items, in_sub, at);
+                }
             }
             MenuKey::Right => {
                 if !in_sub {
@@ -386,6 +597,7 @@ impl App {
     pub(super) fn enter_submenu(&mut self, which: Submenu) -> Task<Message> {
         self.open_submenu = Some(which);
         self.menu_pending = None;
+        self.menu_scroll.1 = 0.0;
         let items = unindent(menu::submenu_items(which, self.menu_context()));
         self.menu_cursor = step(&items, None, true).map(|index| MenuCursor { sub: true, index });
         Task::none()
@@ -406,6 +618,31 @@ impl App {
         self.open_menu = Some(all[next]);
         self.reset_menu_cursor();
     }
+}
+
+/// 巻き上げの `▲` `▼` の行（v3.5.1）。`active` が偽なら端に来ている（薄く出し、押せない）
+fn scroll_arrow(sub: bool, up: bool, active: bool) -> Element<'static, Message> {
+    let mark = text(if up { "▲" } else { "▼" }).size(9);
+    let mark = if active {
+        mark
+    } else {
+        mark.style(|theme: &iced::Theme| text::Style {
+            color: Some(iced::Color {
+                a: 0.3,
+                ..theme.palette().text
+            }),
+        })
+    };
+    let b = button(container(mark).center_x(Length::Fill))
+        .padding(0)
+        .width(Length::Fill)
+        .height(Length::Fixed(ARROW))
+        .style(button::text)
+        .on_press_maybe(active.then_some(Message::MenuArrowPress { sub, up }));
+    mouse_area(b)
+        .on_enter(Message::MenuArrowHover(Some((sub, up))))
+        .on_exit(Message::MenuArrowHover(None))
+        .into()
 }
 
 /// 行 1 つ（高さは決め打ち。いまいる行は色を付ける）
@@ -458,6 +695,7 @@ fn menu_row(item: Item, highlighted: bool) -> Element<'static, Message> {
             enabled,
             checked,
             access,
+            tooltip,
             ..
         } => {
             let head = if checked { "● " } else { "   " };
@@ -475,7 +713,18 @@ fn menu_row(item: Item, highlighted: bool) -> Element<'static, Message> {
             if enabled {
                 b = b.on_press(message);
             }
-            b.into()
+            // 乗ったら説明を出す（v3.5.1。最近使ったファイルのフルパス）
+            match tooltip {
+                Some(tip) => iced::widget::tooltip(
+                    b,
+                    container(text(tip).size(11))
+                        .padding([3, 6])
+                        .style(container::bordered_box),
+                    iced::widget::tooltip::Position::Bottom,
+                )
+                .into(),
+                None => b.into(),
+            }
         }
     }
 }
@@ -484,10 +733,66 @@ fn menu_row(item: Item, highlighted: bool) -> Element<'static, Message> {
 mod tests {
     use super::*;
 
+    /// 窓に入りきらない欄は縮め、下の階層の欄は窓の下端からはみ出さないよう上へずらす（v3.5.1）
+    #[test]
+    fn tall_panels_fit_the_window() {
+        let items: Vec<Item> = (0..60).map(|_| Item::Separator).collect();
+        let full = panel_height(&items);
+        assert!(fit_height(&items, 200.0) < full);
+        assert_eq!(fit_height(&items, 200.0), 200.0);
+        assert_eq!(fit_height(&items, full + 50.0), full);
+        // 見出しの行に揃えるが、下端を超えるなら上へ
+        assert_eq!(sub_top(40.0, 100.0, 500.0), 40.0);
+        assert_eq!(sub_top(450.0, 100.0, 500.0), 400.0);
+        // 窓より高い欄は上端に付ける
+        assert_eq!(sub_top(450.0, 600.0, 500.0), 0.0);
+        assert_eq!(row_top(&items, 2), (SEPARATOR + SPACING) * 2.0);
+    }
+
     fn app() -> App {
         let mut app = App::new().0;
         app.settings = crate::io::settings::Settings::default();
         app
+    }
+
+    /// 入りきらない欄は `▲` `▼` で送れる。乗っている間は刻みごとに送り、端で止まる（v3.5.1）
+    #[test]
+    fn the_arrows_scroll_a_tall_panel() {
+        let mut app = app();
+        app.window_height = 200.0;
+        let _ = app.update(Message::OpenMenu(Menu::Edit));
+        let (items, height) = app.menu_panel_size(false).unwrap();
+        assert!(height < panel_height(&items), "窓を低くしたのに入りきる");
+        let max = max_scroll(&items, height);
+        let _ = app.update(Message::MenuArrowPress {
+            sub: false,
+            up: false,
+        });
+        assert!(app.menu_scroll.0 > 0.0);
+        // 乗っている間は送り続け、下端で止まる
+        let _ = app.update(Message::MenuArrowHover(Some((false, false))));
+        for _ in 0..500 {
+            let _ = app.update(Message::MenuTick);
+        }
+        assert_eq!(app.menu_scroll.0, max);
+        let _ = app.update(Message::MenuArrowHover(None));
+        let _ = app.update(Message::MenuTick);
+        assert_eq!(app.menu_scroll.0, max, "離れたのに送った");
+        // 上へ戻すと上端で止まる
+        for _ in 0..100 {
+            let _ = app.update(Message::MenuArrowPress {
+                sub: false,
+                up: true,
+            });
+        }
+        assert_eq!(app.menu_scroll.0, 0.0);
+        // 入りきる欄では何もしない
+        app.window_height = 4000.0;
+        let _ = app.update(Message::MenuArrowPress {
+            sub: false,
+            up: false,
+        });
+        assert_eq!(app.menu_scroll.0, 0.0);
     }
 
     /// `→` で下の階層に入り、`Esc` で 1 段戻り、もう一度で閉じる。`Enter` で押す

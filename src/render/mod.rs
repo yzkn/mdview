@@ -310,16 +310,40 @@ pub enum Message {
         sub: bool,
         index: usize,
     },
+    /// メニューの欄を巻き上げた（v3.5.1。窓に入りきらない欄。`sub` なら下の階層の欄、`y` は巻き上げた量）
+    /// メニューの欄の `▲` `▼` に乗った・離れた（`(下の階層か, 上か)`）・押した（v3.5.1）
+    MenuArrowHover(Option<(bool, bool)>),
+    MenuArrowPress {
+        sub: bool,
+        up: bool,
+    },
+    /// 検索の欄（複数行。v3.5.1）を打った・動いた
+    SearchEdit(iced::widget::text_editor::Action),
+    /// 置換の欄（複数行。v3.5.1）を打った・動いた
+    ReplaceEdit(iced::widget::text_editor::Action),
+    /// 置換・すべて置換の打鍵とメニュー（v3.5.1。`true` ならすべて）。置換の欄が閉じていれば開くだけ
+    ReplaceKey(bool),
+    /// 検索窓・通知を掴んだ・動かした・離した・ダブルクリックで元へ戻した（v3.5.1）
+    OverlayGrab(crate::app::OverlayKind),
+    OverlayDrag(iced::Point),
+    OverlayRelease,
+    OverlayReset(crate::app::OverlayKind),
+    /// 通知にマウスを乗せた・離した（v3.5.1。乗せている間は自動で消さない）
+    NoticeHover(bool),
+    /// 通知を消すかを見る刻み（v3.5.1）
+    NoticeTick,
+    MenuScrolled {
+        sub: bool,
+        y: f32,
+    },
     /// 下の階層を切り替える待ちの刻み（v3 R-05）
     MenuTick,
     /// OS のメニューで押されたものを受け取る刻み（v3 R-06。macOS だけ）
     NativeMenuPoll,
     /// メニューを開いている間のキー（v3 R-05）
     MenuKey(crate::app::MenuKey),
-    /// 打鍵の一覧（v3 R-16。`F1` で出す・閉じる）
+    /// 打鍵の一覧（v3 R-16。`F1` で出す・閉じる。v3.5.1 から打鍵のあるものだけのコマンドパレット）
     ToggleKeyList,
-    KeyListInput(String),
-    CloseKeyList,
     OpenSnippetPicker,
     SnippetPickerInput(String),
     SnippetPickerSubmit,
@@ -378,6 +402,9 @@ pub enum Message {
     OpenSettings,
     CloseSettings,
     SettingsPage(crate::app::SettingsPage),
+    /// 設定を検索する語（v3.5.1）・検索の結果を押してその分類へ
+    SettingsQuery(String),
+    SettingsJump(crate::app::SettingsPage),
     Setting(crate::app::SettingChange),
     /// 文字コード・改行コードのダイアログ（R-04）
     OpenEncodingDialog,

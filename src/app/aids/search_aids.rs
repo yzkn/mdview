@@ -149,15 +149,24 @@ impl App {
         .map(move |replace| Message::Aid(Aid::History { replace, older }))
     }
 
-    /// 履歴をたどる（`older` なら古いほうへ）。**いちばん新しいものより先へ戻ると、空の欄に戻る**
-    pub(super) fn step_history(&mut self, replace: bool, older: bool) {
+    /// 履歴をたどる（`older` なら古いほうへ）。**いちばん新しいものより先へ戻ると、空の欄に戻る**。
+    /// 欄が複数行なら ↑ / ↓ は欄の中を動くので、たどらない（v3.5.1）。たどったら `true`
+    pub(super) fn step_history(&mut self, replace: bool, older: bool) -> bool {
+        let current = if replace {
+            &self.search.replacement
+        } else {
+            &self.search.query
+        };
+        if current.contains('\n') {
+            return false;
+        }
         let history = if replace {
             &self.settings.replace_history
         } else {
             &self.settings.search_history
         };
         if history.is_empty() {
-            return;
+            return false;
         }
         let at = match (self.aids.history_at, older) {
             (Some((field, index)), true) if field == replace => {
@@ -165,7 +174,7 @@ impl App {
             }
             (Some((field, index)), false) if field == replace => index.checked_sub(1),
             (_, true) => Some(0),
-            (_, false) => return,
+            (_, false) => return false,
         };
         let value = at.map_or_else(String::new, |index| history[index].clone());
         self.aids.history_at = at.map(|index| (replace, index));
@@ -174,6 +183,7 @@ impl App {
         } else {
             self.search.query = value;
         }
+        true
     }
 }
 

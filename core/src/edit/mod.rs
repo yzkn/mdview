@@ -11,6 +11,8 @@ pub mod markdown;
 pub mod navigate;
 // コードスニペット（v2.3.0 R-08 / R-09）
 pub mod snippet;
+// 保存したキーボードマクロ（v3.5.1）
+pub mod macros;
 // 目次を作る・見出しに番号を振る（v2.3.0 R-10）
 pub mod toc;
 // Markdown の検査（v2.3.0 R-11）

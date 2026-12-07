@@ -872,6 +872,7 @@ impl App {
                 | Action::ScrollTo { .. }
                 | Action::ScrollToRow { .. }
                 | Action::WrapColumns(_)
+                | Action::HoverLink(_)
         );
         if touched {
             if let Some(screen) = self.diff_screen.as_mut() {

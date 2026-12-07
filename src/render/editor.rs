@@ -329,6 +329,8 @@ pub enum Action {
     ToggleFold {
         line: usize,
     },
+    /// ポインタがリンクの上に入った・出た（v3.5.1。行と、リンクの頭の字の位置）。**入れ替わったときだけ**知らせる
+    HoverLink(Option<(usize, usize)>),
     /// `Ctrl` を押しながら本文を押した（リンクを開く。R-19）
     OpenLinkAt {
         line: usize,
@@ -2869,6 +2871,37 @@ impl<'a> EditorView<'a> {
     /// 押した横位置（ウィジェットの左端からの px）から、もとの桁を求める。
     ///
     /// **表示の桁で当ててから、もとの桁へ戻す**（§4.10）。折り返していれば段の中で当てる
+    /// ポインタの下のリンク（v3.5.1。行・バイトの始め・終わり）。行番号の欄と行の末尾より右は外す
+    fn link_under_point<Renderer>(
+        &self,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> Option<(usize, usize, usize)>
+    where
+        Renderer: text::Renderer<Font = iced::Font>,
+    {
+        let point = cursor.position_in(bounds)?;
+        if point.x < self.gutter_width() + TEXT_PADDING {
+            return None;
+        }
+        let row = (point.y / self.line_height).floor().max(0.0) as usize;
+        let (line, segment) = self.position_at_row(row);
+        let rope = self.document.text();
+        if line >= rope.len_lines() {
+            return None;
+        }
+        let content: String = rope
+            .line(line)
+            .chars()
+            .filter(|ch| *ch != '\n' && *ch != '\r')
+            .collect();
+        let column = self.column_at_point::<Renderer>(line, segment, point.x);
+        // 行の末尾より右（`char_indices` に無い）はリンクの上ではない
+        let byte = content.char_indices().nth(column).map(|(byte, _)| byte)?;
+        let link = crate::edit::navigate::link_at(&content, byte)?;
+        (byte < link.range.end).then_some((line, link.range.start, link.range.end))
+    }
+
     fn column_at_point<Renderer>(&self, line: usize, segment: usize, x: f32) -> usize
     where
         Renderer: text::Renderer<Font = iced::Font>,
@@ -2952,6 +2985,8 @@ impl<'a> EditorView<'a> {
 /// 入っていないため、別に受けて覚えておく必要がある
 #[derive(Debug, Clone, Copy, Default)]
 struct State {
+    /// ポインタの下のリンク（v3.5.1。行・バイトの始め・終わり）。入れ替わったときだけ知らせる
+    hover_link: Option<(usize, usize, usize)>,
     /// 最後に知らせた折り返しの幅（v2.2.0）。**同じ幅を何度も送らない**
     sent_columns: Option<usize>,
     modifiers: keyboard::Modifiers,
@@ -3345,6 +3380,17 @@ where
 
             // --- 押したまま動かすと範囲を伸ばす（§4.4） ---
             Event::Mouse(mouse::Event::CursorMoved { .. }) => {
+                // **リンクの上に乗ったら、行き先を出す**（v3.5.1）。入れ替わったときだけ知らせる
+                if !tree.state.downcast_ref::<State>().dragging {
+                    let found = self.link_under_point::<Renderer>(bounds, cursor);
+                    let state = tree.state.downcast_mut::<State>();
+                    if found != state.hover_link {
+                        state.hover_link = found;
+                        shell.publish((self.on_action)(Action::HoverLink(
+                            found.map(|(line, start, _)| (line, start)),
+                        )));
+                    }
+                }
                 // **掴んでいる間は本文の選択より優先する**
                 if let Some(action) = self.drag_bar::<Renderer>(tree, bounds, cursor) {
                     shell.publish((self.on_action)(action));

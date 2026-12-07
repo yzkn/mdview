@@ -57,6 +57,8 @@ pub enum PluginMessage {
         default_on: bool,
         on: bool,
     },
+    /// すべてを有効（`true`）・無効にする（v3.5.1）
+    SwitchAll(bool),
     /// 裏の糸で読み終えた（`announce` なら件数を知らせる。読み込み直したとき）
     Loaded {
         plugins: Arc<Plugins>,
@@ -433,31 +435,33 @@ impl Plugins {
                     checked: false,
                     indent: false,
                     access: None,
+                    tooltip: None,
                 })
             })
             .collect()
     }
 
-    /// プラグインのメニューの中身。`enabled` が偽なら操作は押せない（出力中・読み取り専用）
-    pub fn menu_items(&self, keymap: &Keymap, enabled: bool) -> Vec<Item> {
+    /// プラグインのメニューの中身。**直下にはプラグインの名前だけを並べ、操作はその下の階層に出す**（v3.5.1）。
+    /// `open` は開いている下の階層（見出しの開いた印に使う）
+    pub fn menu_items(
+        &self,
+        keymap: &Keymap,
+        enabled: bool,
+        open: Option<crate::app::menu::Submenu>,
+    ) -> Vec<Item> {
+        use crate::app::menu::Submenu;
         let mut out = Vec::new();
         for (index, plugin) in self.catalog.plugins.iter().enumerate() {
-            let mut commands = self.catalog.commands_of(index).peekable();
-            if commands.peek().is_none() {
+            if self.catalog.commands_of(index).next().is_none() {
                 continue;
             }
-            out.push(Item::Heading(plugin.manifest.name.clone()));
-            for (at, command) in commands {
-                out.push(Item::Action {
-                    label: command.title.clone(),
-                    accel: self.accel(keymap, at),
-                    message: Message::Plugin(PluginMessage::Run(at)),
-                    enabled,
-                    checked: false,
-                    indent: false,
-                    access: None,
-                });
-            }
+            out.push(Item::Fold {
+                label: plugin.manifest.name.clone(),
+                open: open == Some(Submenu::Plugin(index)),
+                message: Message::ToggleSubmenu(Submenu::Plugin(index)),
+                enabled: !self.plugin_items(index, keymap, enabled).is_empty(),
+                access: None,
+            });
         }
         if out.is_empty() {
             out.push(Item::Heading(
@@ -470,29 +474,16 @@ impl Plugins {
                 },
             ));
         }
-        // **有効・無効の切り替え**（印の付いているものが有効。押すと切り替えて読み込み直す）
+        // **有効・無効の切り替え**は下の階層にまとめる（v3.5.1。中身は `switch_items`）
         if !self.catalog.plugins.is_empty() || !self.catalog.off.is_empty() {
             out.push(Item::Separator);
-            out.push(Item::Heading(
-                "有効にするプラグイン（押して切り替え）".to_owned(),
-            ));
-            let on = self.catalog.plugins.iter().map(|p| (&p.manifest, true));
-            let off = self.catalog.off.iter().map(|(m, _)| (m, false));
-            for (manifest, enabled) in on.chain(off) {
-                out.push(Item::Action {
-                    label: manifest.name.clone(),
-                    accel: String::new(),
-                    message: Message::Plugin(PluginMessage::Switch {
-                        id: manifest.id.clone(),
-                        default_on: manifest.enabled_by_default,
-                        on: !enabled,
-                    }),
-                    enabled: true,
-                    checked: enabled,
-                    indent: true,
-                    access: None,
-                });
-            }
+            out.push(Item::Fold {
+                label: Submenu::PluginSwitch.label().to_owned(),
+                open: open == Some(Submenu::PluginSwitch),
+                message: Message::ToggleSubmenu(Submenu::PluginSwitch),
+                enabled: true,
+                access: Some('S'),
+            });
         }
         out.push(Item::Separator);
         let plain = |label: &str, message: PluginMessage, access: char| Item::Action {
@@ -503,6 +494,7 @@ impl Plugins {
             checked: false,
             indent: false,
             access: Some(access),
+            tooltip: None,
         };
         out.push(plain(
             "プラグインのフォルダーを開く",
@@ -525,6 +517,7 @@ impl Plugins {
                 checked: false,
                 indent: false,
                 access: None,
+                tooltip: None,
             });
         }
         out.push(plain("スクリプトのログを見る", PluginMessage::ShowLog, 'L'));
@@ -537,6 +530,71 @@ impl Plugins {
             ));
         }
         out
+    }
+
+    /// プラグイン 1 つの操作（v3.5.1。プラグインのメニューの下の階層）
+    pub fn plugin_items(&self, index: usize, keymap: &Keymap, enabled: bool) -> Vec<Item> {
+        self.catalog
+            .commands_of(index)
+            .map(|(at, command)| Item::Action {
+                label: command.title.clone(),
+                accel: self.accel(keymap, at),
+                message: Message::Plugin(PluginMessage::Run(at)),
+                enabled,
+                checked: false,
+                indent: false,
+                access: None,
+                tooltip: None,
+            })
+            .collect()
+    }
+
+    /// 有効・無効の切り替え（印の付いているものが有効。押すと切り替えて読み込み直す。v3.5.1 から下の階層）
+    pub fn switch_items(&self) -> Vec<Item> {
+        let on = self.catalog.plugins.iter().map(|p| (&p.manifest, true));
+        let off = self.catalog.off.iter().map(|(m, _)| (m, false));
+        let mut items: Vec<Item> = on
+            .chain(off)
+            .map(|(manifest, enabled)| Item::Action {
+                label: manifest.name.clone(),
+                accel: String::new(),
+                message: Message::Plugin(PluginMessage::Switch {
+                    id: manifest.id.clone(),
+                    default_on: manifest.enabled_by_default,
+                    on: !enabled,
+                }),
+                enabled: true,
+                checked: enabled,
+                indent: false,
+                access: None,
+                tooltip: None,
+            })
+            .collect();
+        // **すべて有効化・すべて無効化**（v3.5.1）。もうそうなっていれば押せない
+        if !items.is_empty() {
+            items.push(Item::Separator);
+            items.push(Item::Action {
+                label: "すべて有効化".to_owned(),
+                accel: String::new(),
+                message: Message::Plugin(PluginMessage::SwitchAll(true)),
+                enabled: !self.catalog.off.is_empty(),
+                checked: false,
+                indent: false,
+                access: Some('E'),
+                tooltip: None,
+            });
+            items.push(Item::Action {
+                label: "すべて無効化".to_owned(),
+                accel: String::new(),
+                message: Message::Plugin(PluginMessage::SwitchAll(false)),
+                enabled: !self.catalog.plugins.is_empty(),
+                checked: false,
+                indent: false,
+                access: Some('D'),
+                tooltip: None,
+            });
+        }
+        items
     }
 }
 
@@ -615,6 +673,22 @@ impl App {
             PluginMessage::Switch { id, default_on, on } => {
                 self.open_menu = None;
                 self.switch_plugin(&id, default_on, on);
+                return load_later(true, self.plugin_switches());
+            }
+            PluginMessage::SwitchAll(on) => {
+                self.open_menu = None;
+                let all: Vec<(String, bool)> = self
+                    .plugins
+                    .catalog
+                    .plugins
+                    .iter()
+                    .map(|p| &p.manifest)
+                    .chain(self.plugins.catalog.off.iter().map(|(m, _)| m))
+                    .map(|m| (m.id.clone(), m.enabled_by_default))
+                    .collect();
+                for (id, default_on) in all {
+                    self.switch_plugin(&id, default_on, on);
+                }
                 return load_later(true, self.plugin_switches());
             }
             PluginMessage::Loaded { plugins, announce } => {
@@ -1285,8 +1359,9 @@ mod tests {
         }
         let keymap = Keymap::new(&BTreeMap::new());
         let plugins = Plugins::from_catalog(def::load_dir(&samples()), None);
+        let _ = &keymap;
         let switches: Vec<(String, bool, bool)> = plugins
-            .menu_items(&keymap, true)
+            .switch_items()
             .into_iter()
             .filter_map(|item| match item {
                 Item::Action {
@@ -1298,6 +1373,23 @@ mod tests {
             })
             .collect();
         assert_eq!(switches.len(), 9);
+        // 末尾に区切り線・すべて有効化・すべて無効化（v3.5.1）。無効のものがあるので有効化は押せる
+        let items = plugins.switch_items();
+        let tail: Vec<(String, bool)> = items[items.len() - 2..]
+            .iter()
+            .filter_map(|item| match item {
+                Item::Action { label, enabled, .. } => Some((label.clone(), *enabled)),
+                _ => None,
+            })
+            .collect();
+        assert!(matches!(items[items.len() - 3], Item::Separator));
+        assert_eq!(
+            tail,
+            [
+                ("すべて有効化".to_owned(), true),
+                ("すべて無効化".to_owned(), true)
+            ]
+        );
         assert!(switches
             .iter()
             .any(|(id, default_on, checked)| id == "sample.lint" && !default_on && !checked));
@@ -1333,6 +1425,29 @@ mod tests {
         );
         let switched = app.plugin_switches();
         assert_eq!(switched.disabled, vec!["sample.javascript".to_owned()]);
+
+        // すべて有効化・すべて無効化（v3.5.1）。既定と違うものだけ設定に残る
+        app.plugins = plugins;
+        let _ = app.update(Message::Plugin(PluginMessage::SwitchAll(true)));
+        assert!(app.settings.plugins_disabled.is_empty());
+        assert!(app
+            .settings
+            .plugins_enabled
+            .contains(&"sample.lint".to_owned()));
+        assert!(!app
+            .settings
+            .plugins_enabled
+            .contains(&"sample.javascript".to_owned()));
+        let _ = app.update(Message::Plugin(PluginMessage::SwitchAll(false)));
+        assert!(app.settings.plugins_enabled.is_empty());
+        assert!(app
+            .settings
+            .plugins_disabled
+            .contains(&"sample.javascript".to_owned()));
+        assert!(!app
+            .settings
+            .plugins_disabled
+            .contains(&"sample.lint".to_owned()));
     }
 
     /// 見本のスクリプトを 1 回動かす（既定で無効のものも読む）
@@ -1905,7 +2020,7 @@ mod tests {
         let keymap = Keymap::new(&BTreeMap::new());
         assert!(app
             .plugins
-            .menu_items(&keymap, true)
+            .menu_items(&keymap, true, None)
             .iter()
             .any(|item| matches!(
                 item,
@@ -1968,16 +2083,28 @@ mod tests {
         assert!(problems.iter().any(|p| p.contains("太字")));
     }
 
-    /// メニューはプラグインの名前の見出しの下に操作を並べ、置き場の操作を後ろに付ける
+    /// メニューの直下はプラグインの名前（下の階層に操作）。置き場の操作を後ろに付ける（v3.5.1）
     #[test]
     fn the_menu_lists_the_commands() {
         let keymap = Keymap::new(&BTreeMap::new());
-        let items = Plugins::from_catalog(catalog(SAMPLE), None).menu_items(&keymap, true);
-        assert!(matches!(&items[0], Item::Heading(name) if name == "試し"));
+        let plugins = Plugins::from_catalog(catalog(SAMPLE), None);
+        let items = plugins.menu_items(&keymap, true, None);
         assert!(matches!(
-            &items[1],
+            &items[0],
+            Item::Fold { label, message: Message::ToggleSubmenu(crate::app::menu::Submenu::Plugin(0)), .. } if label == "試し"
+        ));
+        let inside = plugins.plugin_items(0, &keymap, true);
+        assert!(matches!(
+            &inside[0],
             Item::Action { label, message: Message::Plugin(PluginMessage::Run(0)), .. } if label == "A"
         ));
+        assert!(!items.iter().any(|item| matches!(
+            item,
+            Item::Action {
+                message: Message::Plugin(PluginMessage::Run(_)),
+                ..
+            }
+        )));
         assert!(items.iter().any(|item| matches!(
             item,
             Item::Action {
@@ -1985,7 +2112,7 @@ mod tests {
                 ..
             }
         )));
-        let empty = Plugins::default().menu_items(&keymap, true);
+        let empty = Plugins::default().menu_items(&keymap, true, None);
         assert!(matches!(&empty[0], Item::Heading(text) if text == "プラグインはありません"));
         assert!(!empty.iter().any(|item| matches!(
             item,

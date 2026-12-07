@@ -1,6 +1,6 @@
 //! 設定画面の v3.5.0 の手助けの項目（要件定義書 §2）。
 //!
-//! **部品は表から作る**（`AidSettings::kind`）: 入り切りはチェック、選ぶものは選択欄、数は入力欄。
+//! **部品は表から作る**（`AidSettings::kind`）: 入り切りはチェック、選ぶものは選択欄、数と色は入力欄。
 //! 値の変更は `SettingChange::Aid(鍵, 値)` 1 つで運び、`AidSettings::set` で当てる。
 //! 「既定」ボタンは、ほかの項目と同じく設定ファイルの行で比べる（`reset_change`）
 
@@ -15,7 +15,7 @@ use crate::io::aid_settings::{AidKind, AidSettings};
 use crate::render::Message;
 
 /// 「エディタ」に出す項目（表示に関わるもの）
-pub(super) const EDITOR_KEYS: [&str; 7] = [
+pub(super) const EDITOR_KEYS: [&str; 10] = [
     "highlight_occurrences",
     "status_count",
     "count_skip_spaces",
@@ -23,6 +23,9 @@ pub(super) const EDITOR_KEYS: [&str; 7] = [
     "dim_paragraphs",
     "sticky_headings",
     "sticky_headings_max",
+    "sticky_headings_color",
+    "sticky_headings_opacity",
+    "notice_timeout",
 ];
 
 /// 「編集補助」に出す項目（打鍵・貼り付けに関わるもの）
@@ -135,6 +138,21 @@ impl App {
                 .align_y(iced::Alignment::Center);
                 line(label, row)
             }
+            // 色（`#rrggbb`。空なら配色に合わせる）。**打ちかけの字を保つ**
+            Some(AidKind::Color) => {
+                let typed = screen
+                    .aid_inputs
+                    .get(key)
+                    .cloned()
+                    .unwrap_or_else(|| now.clone());
+                line(
+                    label,
+                    fluent::field("#rrggbb", &typed)
+                        .on_input(change)
+                        .size(12)
+                        .width(Length::Fixed(100.0)),
+                )
+            }
             _ => fluent::checkbox(now == "true")
                 .label(label)
                 .text_size(12)
@@ -146,7 +164,10 @@ impl App {
     /// 項目を変えた（`SettingChange::Aid`）。**読めない値は当てない**（数の欄は打ちかけの字だけ保つ）
     pub(super) fn apply_aid_setting(&mut self, key: &'static str, value: String) {
         if let Some(screen) = self.settings_screen.as_mut() {
-            if matches!(AidSettings::kind(key), Some(AidKind::Number(_))) {
+            if matches!(
+                AidSettings::kind(key),
+                Some(AidKind::Number(_) | AidKind::Color)
+            ) {
                 screen.aid_inputs.insert(key, value.clone());
             }
         }

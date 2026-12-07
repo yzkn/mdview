@@ -285,6 +285,8 @@ pub struct SettingsScreen {
     pub large_file: String,
     /// v3.5.0 の手助けの数の欄（打っている途中の字）
     pub aid_inputs: std::collections::BTreeMap<&'static str, String>,
+    /// 検索の語（v3.5.1。空でなければ、分類の代わりに合う項目を並べる）
+    pub query: String,
 }
 
 impl SettingsScreen {
@@ -332,6 +334,7 @@ impl SettingsScreen {
             code_color_limit: settings.code_color_limit_kb.to_string(),
             large_file: settings.large_file_mb.to_string(),
             aid_inputs: std::collections::BTreeMap::new(),
+            query: String::new(),
         }
     }
 }
@@ -431,6 +434,186 @@ pub(super) fn with_reset<'a>(
     .into()
 }
 
+/// 設定の項目の名前（v3.5.1。設定画面の検索で使う）。手助けの項目は表（`AidSettings`）の名前
+pub(super) fn setting_label(key: &str) -> Option<&'static str> {
+    if let Some(label) = crate::io::aid_settings::AidSettings::label(key) {
+        return Some(label);
+    }
+    Some(match key {
+        "window_position" => "起動時の位置の置き方",
+        "window_x" => "起動時の位置 X",
+        "window_y" => "起動時の位置 Y",
+        "window_width" => "起動時の幅",
+        "window_height" => "起動時の高さ",
+        "always_on_top" => "常に最前面（起動時）",
+        "editor_font" => "エディタのフォント名",
+        "editor_font_size" => "エディタの文字の大きさ",
+        "editor_line_spacing" => "行間（倍）",
+        "tab_width" => "タブ幅",
+        "show_gremlins" => "見えないのに悪さをする文字を強調する",
+        "soft_wrap" => "右端で折り返す",
+        "highlight_current_line" => "キャレットのある行を塗る",
+        "highlight_brackets" => "対応する括弧に枠を引く",
+        "change_marks" => "保存してある元から変えた行に、行番号の欄で印を出す",
+        "editor_syntax" => "見出し・強調・コード・リンクなどに色を付ける",
+        "code_colors" => "Markdown 以外のファイルに言語ごとの色を付ける",
+        "code_color_limit_kb" => "色を付けるブロックの大きさの上限（KB）",
+        "code_color_extensions" => "色を付ける拡張子",
+        "search_match_color" => "検索の一致の色",
+        "search_current_color" => "検索のいまの一致の色",
+        "editor_ruler" => "桁の目盛り（ルーラー）を出す",
+        "editor_guides" => "指定した桁に縦線を引く",
+        "editor_guide_columns" => "縦線を引く桁",
+        "minimap" => "ミニマップを出す",
+        "minimap_width" => "ミニマップの幅",
+        "wysiwyg" => "WYSIWYG を使う",
+        "wysiwyg_limit_kb" => "WYSIWYG で開く文書の大きさの上限（KB）",
+        "wysiwyg_table_align" => "表のセルを直したら桁をそろえ直す（WYSIWYG）",
+        "list_marker" => "新しく書くリストの印",
+        "emphasis_marker" => "新しく書く強調（斜体）の記法",
+        "strong_marker" => "新しく書く太字の記法",
+        "preview_font_size" => "プレビューの文字の大きさ",
+        "frontmatter_panel" => "frontmatter の欄を出す",
+        "html_tables" => "<table> を表として描く",
+        "html_elements" => "決まった HTML（<details>・<kbd> など）を描く",
+        "github_alerts" => "GitHub のアラートを色の付いた枠で描く",
+        "preview_jump" => "プレビューを押して、編集画面のその行へ飛ぶ",
+        "preview_jump_click" => "プレビューから飛ぶときの押し方",
+        "preview_follow_caret" => "キャレットを追って、プレビューを送る",
+        "figure_zoom" => "図・数式・画像を拡大して見る",
+        "figure_button" => "図の上に拡大のボタンを出す",
+        "figure_png_scale" => "図を写す PNG の倍率",
+        "code_copy_button" => "コードブロックの上にコピーのボタンを出す",
+        "theme" => "配色（テーマ）",
+        "sun_latitude" => "日の出・日の入りの緯度",
+        "sun_longitude" => "日の出・日の入りの経度",
+        "sun_rise_offset" => "日の出からずらす分",
+        "sun_set_offset" => "日の入りからずらす分",
+        "sun_day_theme" => "昼の配色",
+        "sun_night_theme" => "夜の配色",
+        "window_material" => "窓の地",
+        "window_body_tint" => "本文の地を残す",
+        "look_os" => "OS に寄せた見た目にする",
+        "bg_enabled" => "背景画像を使う",
+        "bg_area" => "背景画像の表示範囲",
+        "bg_fit" => "背景画像の表示方法",
+        "bg_anchor" => "背景画像の配置",
+        "bg_scroll" => "背景画像を本文と一緒に動かす",
+        "bg_light_image" => "明るい配色の背景画像",
+        "bg_light_opacity" => "明るい配色の背景画像の濃さ",
+        "bg_light_blur" => "明るい配色の背景画像のぼかし",
+        "bg_dark_image" => "暗い配色の背景画像",
+        "bg_dark_opacity" => "暗い配色の背景画像の濃さ",
+        "bg_dark_blur" => "暗い配色の背景画像のぼかし",
+        "title_format" => "窓の題名の書式",
+        "status_format" => "ステータスバーの書式",
+        "remember_urls" => "最近開いた URL を覚える",
+        "remote_images" => "画像も URL から取る",
+        "url_system_proxy" => "中継先（プロキシ）を OS に聞く",
+        "recent_limit" => "最近使ったファイルを覚える件数",
+        "remember_positions" => "ファイルごとにキャレット・スクロールの位置を覚える",
+        "positions_limit" => "位置を覚えるファイルの数",
+        "large_file_mb" => "大きすぎるファイルの上限（MB）",
+        "autosave_draft" => "異常終了に備えて、編集中の内容を退避する",
+        "autosave" => "自動保存する",
+        "autosave_seconds" => "自動保存までの秒数",
+        "watch_external" => "他のアプリで書き換えられたら知らせる",
+        "reload_unmodified" => "編集していなければ、確認せずに読み直す",
+        "continue_lists" => "Enter でリストと引用を続ける",
+        "line_copy" => "選んでいないときの切り取り・コピーを行ごとにする",
+        "auto_close" => "括弧・引用符を自動で閉じる",
+        "table_format" => "表の整形を使う",
+        "paste_url_as_link" => "選んだ文字の上へ URL を貼ったらリンクにする",
+        "paste_images" => "画像を貼る・落とすと、ファイルに保存して入れる",
+        "image_markup" => "画像の書き方",
+        "image_folder" => "画像の置き場",
+        "toc_depth" => "目次に入れる見出しの深さ",
+        "lint_enabled" => "Markdown を検査して、指摘を波線で示す",
+        "format_tables" => "整えるとき表の桁をそろえる",
+        "format_bullets" => "整えるときリストの印をそろえる",
+        "format_bullet" => "そろえるリストの印",
+        "format_emphasis" => "整えるとき強調と太字の記法をそろえる",
+        "lint_fix_menu" => "検査の直しをメニューから当てる",
+        "lint_fix_key" => "検査の直しをショートカットキーで当てる",
+        "lint_fix_save" => "保存するとき検査の直しを当てる",
+        "lint_fix_close" => "閉じるとき検査の直しを当てる",
+        "format_menu" => "Markdown を整えるをメニューから当てる",
+        "format_key" => "Markdown を整えるをショートカットキーで当てる",
+        "format_save" => "保存するとき Markdown を整える",
+        "format_close" => "閉じるとき Markdown を整える",
+        "marp_slides" => "Marp の文書をスライドに分けて見せる",
+        "marp_assist" => "Marp の指示を補う",
+        "marp_present_info" => "発表の画面にページ番号と経過時間を出す",
+        "marp_export_format" => "スライドを書き出すときの既定の形式",
+        "pptx_embed_fonts" => "PPTX に字体を埋め込む",
+        "diff_layout" => "比べる画面の出し方",
+        "diff_whitespace" => "比べるときの空白の扱い",
+        "diff_ignore_case" => "比べるとき大文字と小文字の違いを無視する",
+        "diff_ignore_eol" => "比べるとき改行コードの違いを無視する",
+        "patch_format" => "パッチを書き出す形式",
+        "diff_folder_ignore" => "フォルダーの比較で比べない名前",
+        "merge_markers" => "マージの衝突を記号で書く",
+        "diff_copy_confirm" => "フォルダーの比較からまとめて写す前に確かめる",
+        "mcp_enabled" => "MCP サーバーを使う",
+        "mcp_headless" => "窓が開いていないときも MCP を受ける",
+        "mcp_http" => "MCP を手元の HTTP で受ける",
+        "mcp_http_port" => "MCP の HTTP のポート",
+        _ => return None,
+    })
+}
+
+/// 検索の語に合うか（v3.5.1）。**空白で区切った語がどれも含まれる**。大文字小文字と、打鍵の ` + ` の空白は見ない
+pub(super) fn search_matches(query: &str, haystack: &str) -> bool {
+    let squash = |text: &str| -> String {
+        text.chars()
+            .filter(|ch| !ch.is_whitespace())
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    let haystack = squash(haystack);
+    let mut any = false;
+    for word in query.split_whitespace() {
+        any = true;
+        if !haystack.contains(&squash(word)) {
+            return false;
+        }
+    }
+    any
+}
+
+/// 検索に合う設定の項目（v3.5.1。分類・鍵・名前・見せる値）。**出ていない項目も探す**（座標・日の出の項目）
+pub(super) fn setting_hits(
+    query: &str,
+    settings: &Settings,
+) -> Vec<(SettingsPage, &'static str, &'static str, String)> {
+    let entries = settings.entries();
+    let all = Settings {
+        window_placement: WindowPlacement::Custom,
+        theme: ThemePreference::Sun,
+        ..Settings::default()
+    };
+    let mut out = Vec::new();
+    for page in SettingsPage::ALL {
+        for key in page_items(page, &all) {
+            let label = setting_label(key).unwrap_or(key);
+            let value = shown_value(entries.get(key).map(String::as_str).unwrap_or(""));
+            if search_matches(query, &format!("{} {label} {key} {value}", page.label())) {
+                out.push((page, key, label, value));
+            }
+        }
+    }
+    out
+}
+
+/// 設定の値を人に見せる形に（v3.5.1。入り切りは「オン」「オフ」）
+fn shown_value(value: &str) -> String {
+    match value.trim_matches('"') {
+        "true" => "オン".to_owned(),
+        "false" => "オフ".to_owned(),
+        other => other.to_owned(),
+    }
+}
+
 /// 設定画面の分類ごとに並ぶ項目（設定ファイルの鍵。試験用の操作口が使う）。
 ///
 /// **画面に出しているものと同じ並び**にする。座標の 4 つは「座標を指定」のときだけ出る
@@ -481,6 +664,9 @@ pub(super) fn page_items(page: SettingsPage, settings: &Settings) -> Vec<&'stati
             "dim_paragraphs",
             "sticky_headings",
             "sticky_headings_max",
+            "sticky_headings_color",
+            "sticky_headings_opacity",
+            "notice_timeout",
         ],
         SettingsPage::Preview => vec![
             "preview_font_size",
@@ -1287,19 +1473,32 @@ impl App {
         }))
         .spacing(2)
         .width(Length::Fixed(160.0));
+        // **設定を検索**（v3.5.1）。項目の名前・設定ファイルの鍵・いまの値・打鍵で絞る
+        let pages = column![
+            fluent::field("設定を検索", &screen.query)
+                .on_input(Message::SettingsQuery)
+                .size(12)
+                .width(Length::Fixed(160.0)),
+            pages,
+        ]
+        .spacing(8);
 
-        let body: Element<'a, Message> = match screen.page {
-            SettingsPage::Window => self.window_page(screen),
-            SettingsPage::Editor => self.editor_page(screen),
-            SettingsPage::Preview => self.preview_page(),
-            SettingsPage::Appearance => self.appearance_page(screen),
-            SettingsPage::File => self.file_page(screen),
-            SettingsPage::Assist => self.assist_page(screen),
-            SettingsPage::Snippets => self.snippets_page(screen),
-            SettingsPage::Compare => self.compare_page(),
-            SettingsPage::Slides => self.slides_page(),
-            SettingsPage::Mcp => self.mcp_page(screen),
-            SettingsPage::Keys => self.keys_page(screen),
+        let body: Element<'a, Message> = if !screen.query.trim().is_empty() {
+            self.search_page(screen)
+        } else {
+            match screen.page {
+                SettingsPage::Window => self.window_page(screen),
+                SettingsPage::Editor => self.editor_page(screen),
+                SettingsPage::Preview => self.preview_page(),
+                SettingsPage::Appearance => self.appearance_page(screen),
+                SettingsPage::File => self.file_page(screen),
+                SettingsPage::Assist => self.assist_page(screen),
+                SettingsPage::Snippets => self.snippets_page(screen),
+                SettingsPage::Compare => self.compare_page(),
+                SettingsPage::Slides => self.slides_page(),
+                SettingsPage::Mcp => self.mcp_page(screen),
+                SettingsPage::Keys => self.keys_page(screen),
+            }
         };
 
         let place = settings::settings_path()
@@ -2815,6 +3014,24 @@ impl App {
         .spacing(4);
 
         for command in Command::ALL {
+            list = list.push(self.key_row(screen, command, &conflicts));
+        }
+        if !conflicts.is_empty() {
+            list = list.push(note(
+                "⚠ 同じ打鍵が複数の操作に割り当たっています。押すと、上にあるほうが動きます。",
+            ));
+        }
+        list.into()
+    }
+
+    /// 打鍵の 1 行（v3.5.1。キー割り当ての分類と検索の結果で同じもの）
+    fn key_row<'a>(
+        &'a self,
+        screen: &'a SettingsScreen,
+        command: Command,
+        conflicts: &[(crate::app::keymap::Chord, Vec<Command>)],
+    ) -> Element<'a, Message> {
+        {
             let chords: Vec<String> = self
                 .keymap
                 .chords(command)
@@ -2832,37 +3049,140 @@ impl App {
                 chords.join(" / ")
             };
             let customized = self.settings.keys.contains_key(command.id());
+            row![
+                container(text(command.label()).size(12)).width(Length::Fixed(200.0)),
+                container(text(current).size(12)).width(Length::Fixed(240.0)),
+                text(if clash { "⚠ 重複" } else { "" }).size(12),
+                iced::widget::Space::new().width(Length::Fill),
+                button(text("変更").size(11))
+                    .padding([2, 8])
+                    .on_press(Message::Setting(SettingChange::CaptureKey(command))),
+                button(text("外す").size(11))
+                    .padding([2, 8])
+                    .on_press_maybe(
+                        (!chords.is_empty())
+                            .then_some(Message::Setting(SettingChange::ClearKey(command)))
+                    ),
+                button(text("既定").size(11))
+                    .padding([2, 8])
+                    .on_press_maybe(
+                        customized.then_some(Message::Setting(SettingChange::ResetKey(command)))
+                    ),
+            ]
+            .spacing(6)
+            .align_y(iced::Alignment::Center)
+            .into()
+        }
+    }
+
+    /// 検索の結果（v3.5.1）。設定の項目は押すとその分類へ、打鍵はその場で変えられる
+    fn search_page<'a>(&'a self, screen: &'a SettingsScreen) -> Element<'a, Message> {
+        let query = screen.query.trim();
+        let mut list = column![].spacing(4);
+        let mut found = 0usize;
+        for (page, key, label, value) in setting_hits(query, &self.settings) {
+            found += 1;
             list = list.push(
-                row![
-                    container(text(command.label()).size(12)).width(Length::Fixed(200.0)),
-                    container(text(current).size(12)).width(Length::Fixed(240.0)),
-                    text(if clash { "⚠ 重複" } else { "" }).size(12),
-                    iced::widget::Space::new().width(Length::Fill),
-                    button(text("変更").size(11))
-                        .padding([2, 8])
-                        .on_press(Message::Setting(SettingChange::CaptureKey(command))),
-                    button(text("外す").size(11))
-                        .padding([2, 8])
-                        .on_press_maybe(
-                            (!chords.is_empty())
-                                .then_some(Message::Setting(SettingChange::ClearKey(command)))
-                        ),
-                    button(text("既定").size(11))
-                        .padding([2, 8])
-                        .on_press_maybe(
-                            customized
-                                .then_some(Message::Setting(SettingChange::ResetKey(command)))
-                        ),
-                ]
-                .spacing(6)
-                .align_y(iced::Alignment::Center),
+                button(
+                    row![
+                        container(text(format!("{} › {label}", page.label())).size(12))
+                            .width(Length::Fill),
+                        container(text(value).size(12)).max_width(240),
+                        text(key).size(10),
+                    ]
+                    .spacing(10)
+                    .align_y(iced::Alignment::Center),
+                )
+                .width(Length::Fill)
+                .padding([4, 8])
+                .style(button::text)
+                .on_press(Message::SettingsJump(page)),
             );
         }
-        if !conflicts.is_empty() {
-            list = list.push(note(
-                "⚠ 同じ打鍵が複数の操作に割り当たっています。押すと、上にあるほうが動きます。",
-            ));
+        let conflicts = self.keymap.conflicts();
+        let keys: Vec<Command> = Command::ALL
+            .into_iter()
+            .filter(|command| {
+                let chords: Vec<String> = self
+                    .keymap
+                    .chords(*command)
+                    .iter()
+                    .map(|chord| chord.label())
+                    .collect();
+                search_matches(
+                    query,
+                    &format!(
+                        "{} {} {} {}",
+                        SettingsPage::Keys.label(),
+                        command.label(),
+                        command.id(),
+                        chords.join(" "),
+                    ),
+                )
+            })
+            .collect();
+        if !keys.is_empty() {
+            list = list.push(heading(SettingsPage::Keys.label()));
+            for command in keys {
+                found += 1;
+                list = list.push(self.key_row(screen, command, &conflicts));
+            }
         }
-        list.into()
+        if found == 0 {
+            list = list.push(note("合う設定はありません。"));
+        }
+        column![
+            note("項目の名前・設定ファイルの鍵・いまの値・打鍵で探します。押すと、その分類を開きます。"),
+            list,
+        ]
+        .spacing(8)
+        .into()
+    }
+}
+
+#[cfg(test)]
+mod search_tests {
+    use super::*;
+
+    /// 分類に出る項目は、どれも名前を持つ（v3.5.1。名前の無い項目は検索で鍵しか出ない）
+    #[test]
+    fn every_item_has_a_label() {
+        let all = Settings {
+            window_placement: WindowPlacement::Custom,
+            theme: ThemePreference::Sun,
+            ..Settings::default()
+        };
+        for page in SettingsPage::ALL {
+            for key in page_items(page, &all) {
+                assert!(setting_label(key).is_some(), "{key} に名前が無い");
+            }
+        }
+    }
+
+    /// 語はどれも含まれれば合う。大文字小文字と打鍵の空白は見ない
+    #[test]
+    fn words_match_loosely() {
+        assert!(search_matches("ctrl+shift+h", "置換 Ctrl + Shift + H"));
+        assert!(search_matches("タブ 幅", "エディタ タブ幅 tab_width 4"));
+        assert!(!search_matches("タブ 色", "エディタ タブ幅 tab_width 4"));
+        assert!(!search_matches("  ", "何か"));
+    }
+
+    /// 名前・鍵・値・分類の名前で見つかる。出ていない項目（日の出）も探す
+    #[test]
+    fn settings_are_found_by_name_key_and_value() {
+        let settings = Settings::default();
+        let hit = |query: &str| -> Vec<&'static str> {
+            setting_hits(query, &settings)
+                .into_iter()
+                .map(|(_, key, _, _)| key)
+                .collect()
+        };
+        assert!(hit("タブ幅").contains(&"tab_width"));
+        assert!(hit("tab_width").contains(&"tab_width"));
+        assert!(hit("緯度").contains(&"sun_latitude"));
+        // 値で探す（入り切りは「オン」「オフ」）
+        assert!(hit("右端 オフ").contains(&"soft_wrap") || hit("右端 オン").contains(&"soft_wrap"));
+        assert!(hit("存在しない語ですよ").is_empty());
     }
 }

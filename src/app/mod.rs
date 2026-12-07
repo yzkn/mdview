@@ -161,6 +161,34 @@ mod merge_compare;
 pub use folder_compare::FolderMessage;
 pub use merge_compare::MergeMessage;
 
+/// 本文に重ねて、ドラッグで動かせるもの（v3.5.1）
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OverlayKind {
+    /// 検索窓（右上の角から）
+    Search,
+    /// 通知（右下の角から）
+    Notice,
+}
+
+/// 検索窓のずれを本文の領域に収める（v3.5.1）。**窓はまるごと領域の中に**、上下は少なくとも上端の帯が見えるように
+fn clamp_search_offset((x, y): (f32, f32), area: iced::Size, width: f32) -> (f32, f32) {
+    (
+        x.clamp(0.0, (area.width - width - 12.0).max(0.0)),
+        y.clamp(0.0, (area.height - OVERLAY_VISIBLE).max(0.0)),
+    )
+}
+
+/// 通知のずれを本文の領域に収める（v3.5.1）。右に字の幅（200px）を残し、上下は少なくとも一部が見えるように
+fn clamp_notice_offset((x, y): (f32, f32), area: iced::Size) -> (f32, f32) {
+    (
+        x.clamp(0.0, (area.width - 200.0).max(0.0)),
+        y.clamp(0.0, (area.height - OVERLAY_VISIBLE).max(0.0)),
+    )
+}
+
+/// ずらしても見えている高さ（v3.5.1）
+const OVERLAY_VISIBLE: f32 = 40.0;
+
 /// 検索の相手（v2.8.0 R-02）。比べる画面では、いま入力のある面を探す
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum SearchTarget {
@@ -276,6 +304,49 @@ fn font_named(name: &str) -> iced::Font {
 
 /// 知らせに出すパスの長さ（文字）。**これを超えたら真ん中を省く**
 const NOTICE_PATH_CHARS: usize = 60;
+/// 検索の欄の高さの上限（v3.5.1。8 行ほど。超えたら欄の中で送る）
+const SEARCH_BOX_MAX_HEIGHT: f32 = 8.0 * 17.0 + 8.0;
+
+/// 検索の欄の中身（改行は LF にそろえる。貼り付けた CRLF も本文の改行に当たるように）
+fn search_box_text(content: &iced::widget::text_editor::Content) -> String {
+    content.text().replace("\r\n", "\n").replace('\r', "\n")
+}
+
+/// 検索の欄の打鍵（v3.5.1）。**Esc・F キーは欄で受けない**（検索を閉じる・F3 で次へ）。
+/// 1 行のときの ↑ / ↓ も受けない（履歴をたどる）
+fn search_box_binding(
+    press: iced::widget::text_editor::KeyPress,
+    single: bool,
+) -> Option<iced::widget::text_editor::Binding<Message>> {
+    use iced::keyboard::key::Named;
+    use iced::keyboard::Key;
+    match press.key.as_ref() {
+        Key::Named(
+            Named::Escape
+            | Named::F1
+            | Named::F2
+            | Named::F3
+            | Named::F4
+            | Named::F5
+            | Named::F6
+            | Named::F7
+            | Named::F8
+            | Named::F9
+            | Named::F10
+            | Named::F11
+            | Named::F12,
+        ) => None,
+        Key::Named(Named::ArrowUp | Named::ArrowDown) if single && press.modifiers.is_empty() => {
+            None
+        }
+        _ => iced::widget::text_editor::Binding::from_key_press(press),
+    }
+}
+
+/// 本文の右上に重ねる検索の欄の幅（v3.5.1。窓が狭ければ縮める）
+const SEARCH_WIDTH: f32 = 440.0;
+/// 本文の右下に重ねる通知の幅の上限（v3.5.1）
+const NOTICE_WIDTH: f32 = 520.0;
 
 /// 分割比を動かすときの、想定しうる最小の幅（px）。
 ///
@@ -353,6 +424,22 @@ pub struct App {
     menu_cursor: Option<menu_view::MenuCursor>,
     /// 乗ってから下の階層を切り替えるまでの待ち（v3 R-05。切り替える先と時刻）
     menu_pending: Option<(Option<menu::Submenu>, std::time::Instant)>,
+    /// メニューの欄を巻き上げた量（v3.5.1。上の階層・下の階層。下の階層の欄を見出しの行に揃えるのに使う）
+    menu_scroll: (f32, f32),
+    /// メニューの欄の `▲` `▼` に乗っているか（`(下の階層か, 上か)`。v3.5.1）
+    menu_arrow: Option<(bool, bool)>,
+    /// 出している通知の文と、数え始めた時刻（v3.5.1。自動で消す）
+    notice_since: Option<(String, std::time::Instant)>,
+    /// 通知にマウスを乗せているか（v3.5.1）
+    notice_hover: bool,
+    /// ポインタの下のリンクの行き先（v3.5.1。本文の左下に出す）
+    link_hover: Option<String>,
+    /// 検索の欄の中身（v3.5.1。複数行を打てる。正は `search.query`。ずれたら出口で作り直す）
+    search_box: iced::widget::text_editor::Content,
+    /// 検索窓・通知をドラッグしているか（v3.5.1。種類と、最後に見たマウスの位置）
+    overlay_drag: Option<(OverlayKind, Option<iced::Point>)>,
+    /// 置換の欄の中身（v3.5.1。正は `search.replacement`）
+    replace_box: iced::widget::text_editor::Content,
     /// OS のメニュー（v3 R-06。macOS だけ）。中身の写し・押された項目のメッセージ・受け持つ打鍵
     native_signature: String,
     native_messages: std::collections::HashMap<String, Message>,
@@ -481,8 +568,8 @@ pub struct App {
     snippet_picker: Option<String>,
     /// コマンドパレットの絞り込みの文字（開いているときだけ。v2.4.0 R-02）
     command_palette: Option<String>,
-    /// 打鍵の一覧（v3 R-16）。絞り込みの字
-    key_list: Option<String>,
+    /// コマンドパレットを打鍵の一覧（`F1`）として開いているか（v3.5.1。v3 R-16 の一覧を統合）
+    palette_keys: bool,
     /// MCP から頼まれた確認（v2.4.0 R-06 6c）
     mcp_confirm: Option<ipc_view::McpConfirm>,
     /// 図を拡大して見る画面（v2.4.0 R-04）と、描く依頼の番号
@@ -788,11 +875,6 @@ fn browser_from(picker: &picker::Picker, meta: &DocumentMeta) -> browser::Browse
 
 const APP_NAME: &str = mdview_core::APP_NAME;
 
-/// 移動メニューの注意（R-07: 「字句の目安であることをヘルプに書く」）。
-const ABOUT_SEEK_NOTE: &str =
-    "移動メニューの「定義・型定義・宣言・実装へ移動」と「参照を探す」は、\
-     コードブロックの中では同じ言語のブロックを書き方の目安で探します（言語の意味は解きません）。";
-
 /// 設定ファイルの印（他の窓が書いたかを見る）。
 ///
 /// **中身の要約にする**（v2.3.0）。更新時刻と大きさでは、他の窓が同じ大きさの中身を
@@ -835,6 +917,11 @@ fn closes_menu(message: &Message) -> bool {
             | Message::ToggleSubmenu(_)
             // メニューの中を動く（v3 R-05。押したかは `menu_key` が決める）
             | Message::MenuHover { .. }
+            | Message::MenuScrolled { .. }
+            | Message::MenuArrowHover(_)
+            | Message::NoticeHover(_)
+            | Message::NoticeTick
+            | Message::MenuArrowPress { .. }
             | Message::MenuTick
             | Message::MenuKey(_)
             | Message::NativeMenuPoll
@@ -1110,6 +1197,14 @@ impl App {
                 open_submenu: None,
                 menu_cursor: None,
                 menu_pending: None,
+                menu_scroll: (0.0, 0.0),
+                menu_arrow: None,
+                notice_since: None,
+                notice_hover: false,
+                link_hover: None,
+                search_box: iced::widget::text_editor::Content::new(),
+                overlay_drag: None,
+                replace_box: iced::widget::text_editor::Content::new(),
                 native_signature: String::new(),
                 native_messages: Default::default(),
                 native_taken: Default::default(),
@@ -1174,7 +1269,7 @@ impl App {
                 lint: Default::default(),
                 snippet_picker: None,
                 command_palette: None,
-                key_list: None,
+                palette_keys: false,
                 figure: None,
                 figure_generation: 0,
                 mcp_confirm: None,
@@ -1653,7 +1748,15 @@ impl App {
             if !self.search.matches.is_empty() {
                 b = b.on_press(Message::SearchStep(forward));
             }
-            b
+            // **乗ったら打鍵を出す**（v3.5.1。割り当てを変えていればその打鍵。無ければ出さない）
+            self.key_tip(
+                b,
+                if forward {
+                    keymap::Command::FindNext
+                } else {
+                    keymap::Command::FindPrevious
+                },
+            )
         };
 
         let toggle = |label: &'static str, on: bool, message: Message| {
@@ -1663,19 +1766,42 @@ impl App {
                 .on_press(message)
         };
 
+        // 本文の右上に重ねるので 2 段に組む（v3.5.1）。上段は入力と前後、下段は切り替え
+        // **複数行を打てる**（v3.5.1）。Enter・貼り付けで改行が入り、その行数だけ欄が高くなる（8 行まで）。
+        // 次・前の一致へは F3 / Shift + F3 と「次へ」「前へ」。Esc は欄に渡さない（検索を閉じる）。
+        // 1 行のときの ↑ / ↓ は履歴をたどる（欄の中では動かさない）
+        let single = !self.search.query.contains('\n');
+        let grip = self.overlay_grip(
+            iced::widget::tooltip(
+                container(text("⠿").size(14)).padding([4, 2]),
+                container(text("ドラッグで移動・ダブルクリックで元の位置").size(11))
+                    .padding([3, 6])
+                    .style(container::bordered_box),
+                iced::widget::tooltip::Position::Bottom,
+            ),
+            OverlayKind::Search,
+        );
         let find = row![
-            fluent::text_input("検索（原文）", &self.search.query)
+            grip,
+            iced::widget::text_editor(&self.search_box)
                 .id(search_input_id())
-                .on_input(Message::SearchInput)
-                // **Enter は入力欄に受け取らせる**（§10.40）。
-                // 購読で拾うと、本文へ焦点があるときの改行と取り合いになる。
-                // 前後は、覚えておいた修飾キーで決める
-                .on_submit(Message::SearchSubmit)
+                .placeholder("検索（原文）。Enter で改行・F3 で次へ")
+                .on_action(Message::SearchEdit)
+                .key_binding(move |press| search_box_binding(press, single))
                 .size(13)
-                .width(Length::Fixed(280.0)),
-            text(self.search.label()).size(12),
+                .padding([4, 6])
+                .max_height(SEARCH_BOX_MAX_HEIGHT)
+                .style(fluent::editor_box),
+            text(self.search_label()).size(12),
             step("前へ", false),
             step("次へ", true),
+            button(text("閉じる").size(12))
+                .padding([4, 10])
+                .on_press(Message::CloseSearch),
+        ]
+        .spacing(6)
+        .align_y(iced::Alignment::Center);
+        let toggles = row![
             // **切り替えは近くに置く。** 当たらないときに真っ先に疑うのがここ
             toggle("Aa", self.search.case_sensitive, Message::ToggleCase),
             toggle(".*", self.search.use_regex, Message::ToggleRegex),
@@ -1694,20 +1820,15 @@ impl App {
                 aids::AidCommand::MatchList.message()
             ),
             toggle("置換", self.search.replacing, Message::ToggleReplace),
-            button(text("閉じる").size(12))
-                .padding([4, 10])
-                .on_press(Message::CloseSearch),
         ]
-        .spacing(8)
+        .spacing(4)
         .align_y(iced::Alignment::Center);
+        let find = column![find, toggles].spacing(4);
 
         // 一致の一覧（v3.4.0 R-16）は検索の欄の下に出す
         let list = self.match_list_view();
         if !self.search.replacing {
-            return match list {
-                Some(list) => column![find, list].spacing(6).into(),
-                None => find.into(),
-            };
+            return find.push(list).into();
         }
 
         let can_replace = !self.search.matches.is_empty() && self.search.error.is_none();
@@ -1718,28 +1839,33 @@ impl App {
             all = all.on_press(Message::ReplaceAll);
         }
 
+        // 置換の欄も複数行を打てる（v3.5.1。検索の欄と同じ。Enter は改行で、1 件の置換は「置換」で）
+        let replace_single = !self.search.replacement.contains('\n');
         column![
             find,
             row![
-                fluent::text_input("置換後", &self.search.replacement)
+                iced::widget::text_editor(&self.replace_box)
                     // ↑ / ↓ で履歴をたどる欄を見分ける（v3.4.0 R-04）
                     .id(aids::replace_input_id())
-                    .on_input(Message::ReplaceInput)
-                    .on_submit(Message::ReplaceOne)
+                    .placeholder("置換後。Enter で改行")
+                    .on_action(Message::ReplaceEdit)
+                    .key_binding(move |press| search_box_binding(press, replace_single))
                     .size(13)
-                    .width(Length::Fixed(280.0)),
-                one,
-                all,
-                // 正規表現のときだけ後方参照が効く。**効かないときに黙らない**
-                text(if self.search.use_regex {
-                    "$1 で後方参照"
-                } else {
-                    "そのままの文字として入ります"
-                })
-                .size(11),
+                    .padding([4, 6])
+                    .max_height(SEARCH_BOX_MAX_HEIGHT)
+                    .style(fluent::editor_box),
+                self.key_tip(one, keymap::Command::ReplaceOne),
+                self.key_tip(all, keymap::Command::ReplaceAll),
             ]
-            .spacing(8)
+            .spacing(6)
             .align_y(iced::Alignment::Center),
+            // 正規表現のときだけ後方参照が効く。**効かないときに黙らない**
+            text(if self.search.use_regex {
+                "$1 で後方参照"
+            } else {
+                "そのままの文字として入ります"
+            })
+            .size(11),
         ]
         .push(list)
         .spacing(6)
@@ -1853,6 +1979,7 @@ impl App {
             read_only: self.read_only,
             has_folds: !self.folded.is_empty(),
             plugins: &self.plugins,
+            macros: &self.settings.macros,
         }
     }
 
@@ -1886,9 +2013,10 @@ impl App {
                 if let Some(word) = self.egg_word() {
                     page = page.push(text(word).size(13).style(text::primary));
                 }
+                // **名前・版数・ライセンスだけにする**（v3.5.1）。移動メニューの注意（R-07）は、
+                // 見つからなかったときの知らせで「目安」であることを伝えている
                 page = page
-                    .push(text("このアプリ本体は Apache License 2.0 で配布しています。").size(12))
-                    .push(text(ABOUT_SEEK_NOTE).size(12));
+                    .push(text("このアプリ本体は Apache License 2.0 で配布しています。").size(12));
                 page = match self.egg_view() {
                     Some(view) => page.push(view),
                     None => page.push(self.licenses_view()),
@@ -2263,6 +2391,8 @@ impl App {
         self.sync_completion();
         // 括弧の強調・自動で閉じた印（v3.4.0 R-02・R-06）
         self.sync_aids();
+        // 検索の欄を語に揃える（v3.5.1。履歴・選んだ文字・試験の口で語が変わったとき）
+        self.sync_search_box();
         // WYSIWYG に入れない文書になったら（大きいファイルを開いた・テキストとして読んだ）、分割に戻す（v2.5.0 R-01）
         self.guard_wysiwyg();
         // 触った表の桁をそろえる・図の小窓を開く（v2.5.1 R-01）。キャレットの行き先は出口で見る
@@ -2361,7 +2491,45 @@ impl App {
             }
             // メニューの階層（v3 R-05）
             Message::MenuHover { sub, index } => self.menu_hover(sub, index),
-            Message::MenuTick => self.menu_tick(),
+            Message::MenuScrolled { sub, y } => self.menu_scrolled(sub, y),
+            Message::MenuTick => return self.menu_tick(),
+            Message::NoticeHover(over) => self.notice_hover = over,
+            Message::OverlayGrab(kind) => self.overlay_drag = Some((kind, None)),
+            Message::OverlayDrag(at) => self.drag_overlay(at),
+            Message::OverlayRelease => {
+                if self.overlay_drag.take().is_some() {
+                    self.touch_settings();
+                }
+            }
+            Message::OverlayReset(kind) => {
+                self.overlay_drag = None;
+                match kind {
+                    OverlayKind::Search => self.settings.search_offset = (0.0, 0.0),
+                    OverlayKind::Notice => self.settings.notice_offset = (0.0, 0.0),
+                }
+                self.touch_settings();
+            }
+            Message::SearchEdit(action) => {
+                self.search_focused = true;
+                let edit = action.is_edit();
+                self.search_box.perform(action);
+                let query = search_box_text(&self.search_box);
+                if edit && query != self.search.query {
+                    return self.update(Message::SearchInput(query));
+                }
+            }
+            Message::ReplaceEdit(action) => {
+                self.search_focused = true;
+                let edit = action.is_edit();
+                self.replace_box.perform(action);
+                let text = search_box_text(&self.replace_box);
+                if edit && text != self.search.replacement {
+                    return self.update(Message::ReplaceInput(text));
+                }
+            }
+            Message::NoticeTick => self.notice_tick(std::time::Instant::now()),
+            Message::MenuArrowHover(arrow) => self.menu_arrow_hover(arrow),
+            Message::MenuArrowPress { sub, up } => return self.menu_arrow_press(sub, up),
             Message::MenuKey(key) => return self.menu_key(key),
             // OS のメニュー（v3 R-06）
             Message::NativeMenuPoll => return self.poll_native_menu(),
@@ -2590,15 +2758,6 @@ impl App {
             Message::CommandPalettePick(index) => return self.run_palette(Some(index)),
             Message::CloseCommandPalette => return self.close_command_palette(),
             Message::ToggleKeyList => return self.toggle_key_list(),
-            Message::KeyListInput(query) => {
-                if let Some(list) = self.key_list.as_mut() {
-                    *list = query;
-                }
-            }
-            Message::CloseKeyList => {
-                self.key_list = None;
-                return self.focus_editor_now();
-            }
             Message::OpenSnippetPicker => {
                 if self.editing_blocked() {
                     return Task::none();
@@ -2647,6 +2806,7 @@ impl App {
                         | Action::ScrolledX { .. }
                         | Action::ScrollXTo { .. }
                         | Action::WrapColumns(_)
+                        | Action::HoverLink(_)
                 );
                 // **本文を触ったら、写す先はエディタへ戻す**（v2.2.0）
                 if touched {
@@ -2658,6 +2818,7 @@ impl App {
                 }
                 return task;
             }
+            Message::Preview(PreviewAction::LinkHover(link)) => self.hover_preview_link(link),
             // プレビューのリンク（R-19）
             Message::Preview(PreviewAction::LinkClicked { block, text }) => {
                 return self.preview_link(block, &text)
@@ -2719,6 +2880,7 @@ impl App {
             }
             Message::SetMode(mode) => {
                 self.mode = mode;
+                self.link_hover = None;
                 // **WYSIWYG は起動時の表示にしない**（大きい文書を開いて動かなくなるのを避ける）
                 self.settings.view_mode = match mode {
                     ViewMode::Edit => crate::io::settings::ViewMode::Edit,
@@ -2785,8 +2947,7 @@ impl App {
             Message::SearchSubmit => {
                 self.search_focused = true;
                 self.remember_search();
-                self.search.advance(!self.modifiers.shift());
-                self.jump_to_match();
+                self.step_search(!self.modifiers.shift());
             }
             Message::FocusSearch => return self.focus_search(),
             Message::ToggleSubmenu(which) => {
@@ -2797,6 +2958,9 @@ impl App {
             }
             Message::OpenSearch => {
                 self.search.open = true;
+                // 起点はいまのキャレット・選択（v3.5.1）
+                self.search.origin = None;
+                self.search.landed = None;
                 let focus = self.focus_search();
                 // **閉じたときに捨てた一致を取り戻す**（§10.40）。
                 // 語は残しているので、走査し直さないと「見つかりません」になる
@@ -2843,6 +3007,21 @@ impl App {
                     return self.run_search();
                 }
             }
+            // 置換の打鍵・メニュー（v3.5.1）。置換の欄が閉じていれば、置換せずに開く
+            Message::ReplaceKey(all) => {
+                if !self.search.open || !self.search.replacing {
+                    self.search.replacing = true;
+                    if !self.search.open {
+                        return self.update(Message::OpenSearch);
+                    }
+                    return Task::none();
+                }
+                return self.update(if all {
+                    Message::ReplaceAll
+                } else {
+                    Message::ReplaceOne
+                });
+            }
             Message::ReplaceOne => {
                 self.remember_replacement();
                 return self.replace_one();
@@ -2852,10 +3031,13 @@ impl App {
                 return self.replace_all();
             }
             Message::SearchStep(forward) => {
+                // F3 で閉じた検索を開く（v3.5.1。開けば一致を探し直す）
+                if !self.search.open {
+                    return self.update(Message::OpenSearch);
+                }
                 // 探した語を履歴に残す（v3.4.0 R-04）
                 self.remember_search();
-                self.search.advance(forward);
-                self.jump_to_match();
+                self.step_search(forward);
             }
             Message::SearchFound {
                 generation,
@@ -2868,7 +3050,9 @@ impl App {
                 }
                 match found {
                     Ok(found) => {
-                        self.search.accept(found);
+                        // **起点（キャレット）から数える**（v3.5.1）。先頭の 1 件目へは戻さない
+                        let origin = self.search_origin();
+                        self.search.accept_near(found, origin);
                         if jump {
                             self.jump_to_match();
                         }
@@ -3043,6 +3227,17 @@ impl App {
                 return self.query_geometry();
             }
             Message::CloseSettings => self.settings_screen = None,
+            Message::SettingsQuery(query) => {
+                if let Some(screen) = self.settings_screen.as_mut() {
+                    screen.query = query;
+                }
+            }
+            Message::SettingsJump(page) => {
+                if let Some(screen) = self.settings_screen.as_mut() {
+                    screen.query.clear();
+                }
+                return self.update(Message::SettingsPage(page));
+            }
             Message::SettingsPage(page) => {
                 if let Some(screen) = self.settings_screen.as_mut() {
                     screen.page = page;
@@ -3190,8 +3385,8 @@ impl App {
             || self.heading_picker.is_some()
             || self.snippet_picker.is_some()
             || self.command_palette.is_some()
-            || self.key_list.is_some()
             || self.aids.list.is_some()
+            || self.aids.macros.naming.is_some()
             || self.figure.is_some()
             || self.mcp_confirm.is_some()
             || self.plugin_confirm.is_some()
@@ -3454,6 +3649,7 @@ impl App {
             Action::DragMove { line, column, copy } => self.drag_move(line, column, copy),
             Action::Ime(ime) => self.apply_ime(ime),
             Action::ToggleFold { line } => self.toggle_fold_at(line),
+            Action::HoverLink(at) => self.hover_editor_link(at),
             Action::OpenLinkAt { line, column } => {
                 // 続けて `Ctrl` + ダブルクリックになったら、いまの選択へ語を足す（v3 R-11）
                 self.caret_snapshot = Some(self.selections());
@@ -3533,7 +3729,9 @@ impl App {
     fn apply_preview(&mut self, action: PreviewAction) {
         match action {
             // `handle` が先に受ける（開くには仕事を返す必要がある）
-            PreviewAction::LinkClicked { .. } | PreviewAction::ToggleDetails { .. } => {}
+            PreviewAction::LinkClicked { .. }
+            | PreviewAction::LinkHover(_)
+            | PreviewAction::ToggleDetails { .. } => {}
             // `handle` が先に受ける（WYSIWYG。v2.5.0 R-01 a）
             PreviewAction::Wysiwyg(_) | PreviewAction::Ime(_) => {}
             // 写すのは `Ctrl + C`・編集 → コピーのとき（v2.2.0）
@@ -3997,6 +4195,13 @@ impl App {
     /// **置き換えたら次を探し直す。** 長さが変わると、控えてある位置が
     /// ずれるためである
     fn replace_one(&mut self) -> Task<Message> {
+        // **選択がちょうど一致と重なっているときだけ置き換える**（v3.5.1。VS Code と同じ）。
+        // 重なっていなければ、キャレットの後ろの一致へ移るだけ（見ていない所を置き換えない）
+        let Some(index) = self.search.match_at(&self.search_selection()) else {
+            self.step_search(true);
+            return Task::none();
+        };
+        self.search.current = index;
         let (Some(at), Ok(pattern)) = (self.search.current_match(), self.search.pattern()) else {
             return Task::none();
         };
@@ -4066,8 +4271,12 @@ impl App {
             return;
         };
         let (line, column) = self.document.position_at(found.start);
-        // **選択は解く。** 解かないと、もと居た場所から一致までが選ばれて見える
+        // **一致を選ぶ**（v3.5.1。VS Code と同じ。キャレットは一致の末尾）。
+        // もと居た場所からの選択は残さない（一致だけが選ばれる）
         self.editor.place_caret(line, column);
+        self.editor.anchor = Some(found.start);
+        self.put_caret_at(found.end);
+        self.search.landed = Some(found.start..found.end);
         self.editor.scroll_carry = 0.0;
         // **少し上に余白を残す。** 画面の一番上だと前後が読めない
         self.editor.top_line = line.saturating_sub(3);
@@ -4919,6 +5128,7 @@ impl App {
     /// カーソル・スクロール・キャッシュを持ち越すと、前の文書の位置に
     /// 飛んだり古い図が出たりする。
     fn replace_document(&mut self, text: String, meta: DocumentMeta) {
+        self.link_hover = None;
         let document = Document::plain_text(text, reads_as_plain(meta.path.as_deref()));
         self.install_document(document, meta);
     }
@@ -5995,8 +6205,29 @@ impl App {
             } else {
                 iced::Subscription::none()
             },
-            // 乗ってから下の階層を切り替えるまでの待ち（v3 R-05）。待っている間だけ刻む
-            if self.menu_pending.is_some() {
+            // 検索窓・通知のドラッグ（v3.5.1）。掴んでいる間だけマウスの動きを受ける
+            if self.overlay_drag.is_some() {
+                iced::event::listen_with(|event, _status, _window| match event {
+                    iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => {
+                        Some(Message::OverlayDrag(position))
+                    }
+                    iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
+                        iced::mouse::Button::Left,
+                    )) => Some(Message::OverlayRelease),
+                    _ => None,
+                })
+            } else {
+                iced::Subscription::none()
+            },
+            // 通知を自動で消す（v3.5.1）。出している間だけ刻む
+            if self.notice.is_some() && self.settings.aid.notice_timeout > 0 {
+                iced::time::every(std::time::Duration::from_millis(500))
+                    .map(|_| Message::NoticeTick)
+            } else {
+                iced::Subscription::none()
+            },
+            // 乗ってから下の階層を切り替えるまでの待ち（v3 R-05）と、`▲` `▼` に乗っている間（v3.5.1）だけ刻む
+            if self.menu_pending.is_some() || self.menu_arrow.is_some() {
                 iced::time::every(std::time::Duration::from_millis(50)).map(|_| Message::MenuTick)
             } else {
                 iced::Subscription::none()
@@ -6046,8 +6277,8 @@ impl App {
                 escape(|| Message::CloseSnippetPicker)
             } else if self.command_palette.is_some() {
                 escape(|| Message::CloseCommandPalette)
-            } else if self.key_list.is_some() {
-                escape(|| Message::CloseKeyList)
+            } else if self.aids.macros.naming.is_some() {
+                escape(|| Message::Aid(aids::Aid::MacroDiscard))
             } else if self.aids.list.is_some() {
                 escape(|| Message::Aid(aids::Aid::ListClose))
             } else if self.plugin_panel.is_some() {
@@ -6175,8 +6406,8 @@ impl App {
                 && self.heading_picker.is_none()
                 && self.snippet_picker.is_none()
                 && self.command_palette.is_none()
-                && self.key_list.is_none()
-                && self.aids.list.is_none(),
+                && self.aids.list.is_none()
+                && self.aids.macros.naming.is_none(),
         )
         .display(
             self.tab_width(),
@@ -6240,12 +6471,7 @@ impl App {
                 .into()
             }
             // 画面の外の見出しを上端に重ねる（v3.5.0 R-12）
-            None => match self.sticky_view() {
-                Some(sticky) => {
-                    iced::widget::stack![editor, column![sticky].width(Length::Fill)].into()
-                }
-                None => editor.into(),
-            },
+            None => aids::with_sticky(editor.into(), self.sticky_view()),
         };
         // 桁の目盛り（v2.3.0 R-07）。**本文の上に置き、本文の左端と横の送りに揃える**
         let editor: Element<'_, Message> = if self.settings.editor_ruler && !self.focus_mode {
@@ -6463,11 +6689,8 @@ impl App {
             column![container(self.chrome()).padding(6)]
         };
 
-        // 検索バー（§8.2）
-        // **本文の上の帯は一段浮かせる**（v2.3.0 R-12。検索・行へ移動・絞り込み）
-        if self.search.open {
-            body = body.push(fluent::float(focusable(self.search_view())));
-        }
+        // 検索バー（§8.2）は本文の右上に重ねる（v3.5.1。`with_overlays`）。
+        // **本文の上の帯は一段浮かせる**（v2.3.0 R-12。行へ移動・絞り込み）
         if let Some(input) = &self.goto {
             body = body.push(fluent::float(self.goto_view(input)));
         }
@@ -6482,9 +6705,9 @@ impl App {
         if let Some(query) = &self.command_palette {
             body = body.push(fluent::float(self.command_palette_view(query)));
         }
-        // 打鍵の一覧（v3 R-16）
-        if let Some(query) = &self.key_list {
-            body = body.push(fluent::float(self.key_list_view(query)));
+        // 記録を終えたマクロの名前（v3.5.1）
+        if let Some(naming) = &self.aids.macros.naming {
+            body = body.push(fluent::float(self.macro_naming_view(naming)));
         }
         // 浮かせた一覧（v3.5.0 R-10 ローカル履歴）
         if let Some(list) = &self.aids.list {
@@ -6541,9 +6764,135 @@ impl App {
             );
         }
 
-        // **失敗は画面に出す。** 握りつぶすと利用者は何が起きたか分からない
-        if let Some(notice) = &self.notice {
-            let mut line = row![text(&notice.text).size(12)].spacing(8);
+        // 通知は本文の右下に重ねる（v3.5.1。`with_overlays`）
+        let main = self.with_overlays(main);
+
+        // **どのファイルの部分を当てるか選ぶ帯**（v2.3.0 R-04 D-6）
+        if let Some(files) = &self.patch_choice {
+            body = body.push(container(self.patch_choice_view(files)).padding([0, 6]));
+        }
+        let body = body.push(main);
+        self.view_tail(body, status)
+    }
+
+    /// 本文に重ねる検索の欄（右上）と通知（右下）（v3.5.1）。**差し込まないので本文がずれない**。
+    /// 欄の上ではマウスを下の本文へ渡さない（押してもキャレットが動かない）
+    fn with_overlays<'a>(&'a self, main: Element<'a, Message>) -> Element<'a, Message> {
+        // **ドラッグで動かせる**（v3.5.1）。位置は角からのずれで持ち、本文の領域の大きさ（`responsive`）で収める。
+        // 検索窓と通知は別の層にする（片方を動かしても、もう片方を押さない）
+        if !self.search.open && self.notice.is_none() && self.link_hover.is_none() {
+            return main;
+        }
+        // **リンクの行き先**（v3.5.1）。ブラウザと同じく左下。押せないのでマウスは下へ通す
+        let link = self.link_hover.as_ref().map(|target| {
+            column![
+                iced::widget::Space::new().height(Length::Fill),
+                row![
+                    container(text(target).size(11))
+                        .padding([3, 8])
+                        .max_width(720)
+                        .style(container::bordered_box),
+                    iced::widget::Space::new().width(Length::Fill),
+                ],
+            ]
+            .padding([4, 6])
+        });
+        let search = self.search.open.then(|| {
+            iced::widget::responsive(move |area| {
+                let width = SEARCH_WIDTH.min((area.width - 24.0).max(200.0));
+                let (x, y) = clamp_search_offset(self.settings.search_offset, area, width);
+                column![
+                    iced::widget::Space::new().height(Length::Fixed(y)),
+                    row![
+                        iced::widget::Space::new().width(Length::Fill),
+                        iced::widget::mouse_area(
+                            container(fluent::float(focusable(self.search_view())))
+                                .width(Length::Fixed(width)),
+                        )
+                        .interaction(iced::mouse::Interaction::Idle),
+                        iced::widget::Space::new().width(Length::Fixed(x)),
+                    ],
+                ]
+                .padding([4, 6])
+                .into()
+            })
+        });
+        let notice = self.notice.as_ref().map(|notice| {
+            iced::widget::responsive(move |area| {
+                let width = NOTICE_WIDTH.min((area.width - 24.0).max(200.0));
+                let (x, y) = clamp_notice_offset(self.settings.notice_offset, area);
+                column![
+                    iced::widget::Space::new().height(Length::Fill),
+                    row![
+                        iced::widget::Space::new().width(Length::Fill),
+                        iced::widget::mouse_area(
+                            container(fluent::float(self.notice_view(notice))).max_width(width),
+                        )
+                        .interaction(iced::mouse::Interaction::Idle)
+                        .on_enter(Message::NoticeHover(true))
+                        .on_exit(Message::NoticeHover(false)),
+                        iced::widget::Space::new().width(Length::Fixed(x)),
+                    ],
+                    iced::widget::Space::new().height(Length::Fixed(y)),
+                ]
+                .padding([4, 6])
+                .into()
+            })
+        });
+        iced::widget::stack![main, link, search, notice].into()
+    }
+
+    /// 掴む所（v3.5.1）。押して動かす・ダブルクリックで元の位置へ。乗ると手の形になる
+    fn overlay_grip<'a>(
+        &self,
+        content: impl Into<Element<'a, Message>>,
+        kind: OverlayKind,
+    ) -> Element<'a, Message> {
+        let dragging = self.overlay_drag.is_some_and(|(k, _)| k == kind);
+        iced::widget::mouse_area(content)
+            .on_press(Message::OverlayGrab(kind))
+            .on_double_click(Message::OverlayReset(kind))
+            .interaction(if dragging {
+                iced::mouse::Interaction::Grabbing
+            } else {
+                iced::mouse::Interaction::Grab
+            })
+            .into()
+    }
+
+    /// 掴んで動かした（v3.5.1）。動いた量だけ角からのずれを変え、窓の中に収める
+    fn drag_overlay(&mut self, at: iced::Point) {
+        let Some((kind, last)) = self.overlay_drag else {
+            return;
+        };
+        self.overlay_drag = Some((kind, Some(at)));
+        let Some(last) = last else {
+            return;
+        };
+        let (dx, dy) = (at.x - last.x, at.y - last.y);
+        // 収める大きさは窓の大きさで見積もる（描くときに本文の領域で収め直す）
+        let area = iced::Size::new(self.window_width, self.window_height);
+        match kind {
+            OverlayKind::Search => {
+                let (x, y) = self.settings.search_offset;
+                let width = SEARCH_WIDTH.min((area.width - 24.0).max(200.0));
+                self.settings.search_offset = clamp_search_offset((x - dx, y + dy), area, width);
+            }
+            OverlayKind::Notice => {
+                let (x, y) = self.settings.notice_offset;
+                self.settings.notice_offset = clamp_notice_offset((x - dx, y - dy), area);
+            }
+        }
+    }
+
+    /// 通知の中身（v3.5.1 から本文の右下に重ねる）
+    fn notice_view<'a>(&'a self, notice: &'a notice::Notice) -> Element<'a, Message> {
+        {
+            // 字の部分を掴んで動かせる（v3.5.1）。× とリンクは押せるまま
+            let mut line =
+                row![self.overlay_grip(text(&notice.text).size(12), OverlayKind::Notice)]
+                    .spacing(8)
+                    .align_y(iced::Alignment::Center);
 
             // 出力したファイルは、その場から開けるようにする。
             // **長いパスは真ん中を省く**（窓の幅を押し広げないため）
@@ -6556,24 +6905,144 @@ impl App {
                 );
             }
 
-            body = body.push(
-                container(
-                    line.push(
-                        button(text("閉じる").size(11))
-                            .padding([2, 8])
-                            .on_press(Message::DismissNotice),
-                    )
-                    .align_y(iced::Alignment::Center),
-                )
-                .padding(6),
-            );
+            // **閉じる印は右上に置く**（v3.5.1。複数行の通知でも上端に揃える）
+            row![
+                container(line).width(Length::Fill),
+                iced::widget::tooltip(
+                    button(text("×").size(13))
+                        .padding([0, 6])
+                        .style(button::text)
+                        .on_press(Message::DismissNotice),
+                    container(text("閉じる").size(11))
+                        .padding([3, 6])
+                        .style(container::bordered_box),
+                    iced::widget::tooltip::Position::Left,
+                ),
+            ]
+            .spacing(4)
+            .align_y(iced::Alignment::Start)
+            .into()
         }
+    }
 
-        // **どのファイルの部分を当てるか選ぶ帯**（v2.3.0 R-04 D-6）
-        if let Some(files) = &self.patch_choice {
-            body = body.push(container(self.patch_choice_view(files)).padding([0, 6]));
+    /// いまの選択（無ければキャレットの位置の空の範囲。バイト）
+    fn search_selection(&self) -> std::ops::Range<usize> {
+        self.selected().unwrap_or_else(|| {
+            let caret = self.caret_byte();
+            caret..caret
+        })
+    }
+
+    /// 探し始める位置（v3.5.1）。最後に一致へ移してから選択・キャレットが動いていれば（利用者が動かした・
+    /// 編集した）、いまの位置に取り直す。動いていなければ（欄に打っている間）そのまま
+    fn search_origin(&mut self) -> usize {
+        let now = self.search_selection();
+        if self.search.origin.is_none() || self.search.landed.as_ref() != Some(&now) {
+            self.search.origin = Some(now.start);
         }
-        let mut body = body.push(main);
+        self.search.origin.unwrap_or(0)
+    }
+
+    /// 次・前の一致へ（v3.5.1）。**いまの選択・キャレットから探す**。端で回ったら知らせる
+    fn step_search(&mut self, forward: bool) {
+        let now = self.search_selection();
+        let step = if forward {
+            self.search.first_from(now.end)
+        } else {
+            self.search.last_before(now.start)
+        };
+        let Some((index, wrapped)) = step else {
+            return;
+        };
+        self.search.current = index;
+        self.jump_to_match();
+        // 移った先から打ち直せるよう、起点も移す
+        self.search.origin = self.search.landed.as_ref().map(|r| r.start);
+        if wrapped && self.search.matches.len() > 1 {
+            self.notice = Some(notice::Notice::plain(if forward {
+                "末尾まで探したので、先頭から探しました"
+            } else {
+                "先頭まで探したので、末尾から探しました"
+            }));
+        }
+    }
+
+    /// 件数の表示（v3.5.1。編集中の文書で、選択が一致の上に無ければ `?/12`）
+    fn search_label(&self) -> String {
+        let on_match = self.search_target != SearchTarget::Main
+            || self.search.match_at(&self.search_selection()) == Some(self.search.current);
+        self.search.label_at(on_match)
+    }
+
+    /// ボタンに乗ったら、その操作の打鍵を出す（v3.5.1。割り当てを変えていればその打鍵。無ければ出さない）
+    fn key_tip<'a>(
+        &self,
+        button: iced::widget::Button<'a, Message>,
+        command: keymap::Command,
+    ) -> Element<'a, Message> {
+        let accel = self.keymap.accel(command);
+        if accel.is_empty() {
+            return button.into();
+        }
+        iced::widget::tooltip(
+            button,
+            container(text(accel).size(11))
+                .padding([3, 6])
+                .style(container::bordered_box),
+            iced::widget::tooltip::Position::Bottom,
+        )
+        .into()
+    }
+
+    /// 検索・置換の欄の中身が語とずれていたら作り直す（v3.5.1）。キャレットは末尾に置く
+    fn sync_search_box(&mut self) {
+        fn sync(content: &mut iced::widget::text_editor::Content, text: &str) {
+            if search_box_text(content) != text {
+                *content = iced::widget::text_editor::Content::with_text(text);
+                content.perform(iced::widget::text_editor::Action::Move(
+                    iced::widget::text_editor::Motion::DocumentEnd,
+                ));
+            }
+        }
+        sync(&mut self.search_box, &self.search.query);
+        sync(&mut self.replace_box, &self.search.replacement);
+    }
+
+    /// 通知を消すかを見る（v3.5.1）。出してから設定の秒数が経っていれば消す。**乗せている間は数え直す**
+    fn notice_tick(&mut self, now: std::time::Instant) {
+        let Some(notice) = &self.notice else {
+            self.notice_since = None;
+            self.notice_hover = false;
+            return;
+        };
+        let timeout = self.settings.aid.notice_timeout;
+        let fresh = self
+            .notice_since
+            .as_ref()
+            .is_none_or(|(text, _)| *text != notice.text);
+        // 乗せている間・動かしている間は数えない
+        let held = self.notice_hover
+            || self
+                .overlay_drag
+                .is_some_and(|(k, _)| k == OverlayKind::Notice);
+        if fresh || held || timeout == 0 {
+            self.notice_since = Some((notice.text.clone(), now));
+            return;
+        }
+        if let Some((_, since)) = &self.notice_since {
+            if now.duration_since(*since) >= std::time::Duration::from_secs(u64::from(timeout)) {
+                self.notice = None;
+                self.notice_since = None;
+            }
+        }
+    }
+
+    /// `view` の残り（本文の下の一覧・ステータスバー・メニュー）
+    fn view_tail<'a>(
+        &'a self,
+        mut body: iced::widget::Column<'a, Message>,
+        status: iced::widget::Row<'a, Message>,
+    ) -> Element<'a, Message> {
         // Markdown の検査の一覧（v2.3.0 R-11）。**本文の下に出す**
         if self.lint.panel
             && self.settings_screen.is_none()
@@ -6645,6 +7114,310 @@ mod menu_close_tests {
         // 利用者の操作では閉じる
         let _ = app.update(Message::Editor(Action::Insert("a".to_owned())));
         assert_eq!(app.open_menu, None);
+    }
+}
+
+#[cfg(test)]
+mod notice_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    /// 通知は設定の秒数で消える。乗せている間・0 秒の設定では消えない。新しい通知は数え直す（v3.5.1）
+    #[test]
+    fn notices_fade_after_the_timeout() {
+        let mut app = App::new().0;
+        app.settings = crate::io::settings::Settings::default();
+        assert_eq!(app.settings.aid.notice_timeout, 10);
+        let start = Instant::now();
+        app.notice = Some(notice::Notice::plain("保存しました"));
+        app.notice_tick(start);
+        app.notice_tick(start + Duration::from_secs(9));
+        assert!(app.notice.is_some(), "早すぎる");
+        // 別の通知に替われば数え直す
+        app.notice = Some(notice::Notice::plain("別の知らせ"));
+        app.notice_tick(start + Duration::from_secs(9));
+        app.notice_tick(start + Duration::from_secs(12));
+        assert!(app.notice.is_some(), "替わったのに数え直さない");
+        // 乗せている間は消えない
+        let _ = app.update(Message::NoticeHover(true));
+        app.notice_tick(start + Duration::from_secs(60));
+        assert!(app.notice.is_some());
+        let _ = app.update(Message::NoticeHover(false));
+        app.notice_tick(start + Duration::from_secs(65));
+        assert!(app.notice.is_some(), "離してすぐ消えた");
+        app.notice_tick(start + Duration::from_secs(71));
+        assert!(app.notice.is_none());
+        // 0 秒なら消さない
+        app.settings.aid.notice_timeout = 0;
+        app.notice = Some(notice::Notice::plain("残る"));
+        app.notice_tick(start);
+        app.notice_tick(start + Duration::from_secs(3600));
+        assert!(app.notice.is_some());
+    }
+}
+
+#[cfg(test)]
+mod search_box_tests {
+    use super::*;
+    use iced::widget::text_editor::{Action as EditorAction, Edit};
+
+    /// 検索の欄は複数行を打てる（v3.5.1）。貼り付けた CRLF は LF にそろえ、正規表現なしで行をまたいで当たる。
+    /// 語が外から変われば欄を作り直す。F3 は次の一致へ
+    #[test]
+    fn the_search_box_takes_several_lines() {
+        let mut app = App::new().0;
+        app.settings = crate::io::settings::Settings::default();
+        app.replace_document("a\nb\nab\nb\na\nb\n".to_owned(), DocumentMeta::untitled());
+        let _ = app.update(Message::OpenSearch);
+        let _ = app.update(Message::SearchEdit(EditorAction::Edit(Edit::Paste(
+            std::sync::Arc::new("a\r\nb".to_owned()),
+        ))));
+        assert_eq!(app.search.query, "a\nb");
+        assert!(!app.search.use_regex);
+        let pattern = app.search.pattern().expect("語");
+        let generation = app.search.generation;
+        let found = pattern.find_all(app.document.text());
+        let _ = app.update(Message::SearchFound {
+            generation,
+            found: Ok(found),
+            jump: true,
+        });
+        assert_eq!(app.search.matches.len(), 2, "行をまたいで当たらない");
+        // F3 で次の一致へ
+        let before = app.search.current;
+        let _ = app.update(keymap::Command::FindNext.message());
+        assert_ne!(app.search.current, before);
+        // Enter は改行を足す
+        let _ = app.update(Message::SearchEdit(EditorAction::Edit(Edit::Enter)));
+        assert_eq!(app.search.query, "a\nb\n");
+        // 語が外から変われば欄もそれに揃う
+        let _ = app.update(Message::SearchInput("xyz".to_owned()));
+        assert_eq!(search_box_text(&app.search_box), "xyz");
+        // 置換の打鍵: 置換の欄が閉じていれば開くだけ（置換しない）
+        assert!(!app.search.replacing);
+        let before = app.document.text().to_string();
+        let _ = app.update(keymap::Command::ReplaceAll.message());
+        assert!(app.search.replacing);
+        assert_eq!(
+            app.document.text().to_string(),
+            before,
+            "開いただけで置換した"
+        );
+        // 置換の欄も複数行を打てる。外から変われば揃う
+        let _ = app.update(Message::ReplaceEdit(EditorAction::Edit(Edit::Paste(
+            std::sync::Arc::new("x\r\ny".to_owned()),
+        ))));
+        assert_eq!(app.search.replacement, "x\ny");
+        let _ = app.update(Message::ReplaceInput("z".to_owned()));
+        assert_eq!(search_box_text(&app.replace_box), "z");
+        // 複数行の欄では ↑ / ↓ で履歴をたどらない
+        app.settings.search_history = vec!["old".to_owned()];
+        let _ = app.update(Message::SearchInput("p\nq".to_owned()));
+        let _ = app.update(Message::Aid(aids::Aid::History {
+            replace: false,
+            older: true,
+        }));
+        assert_eq!(app.search.query, "p\nq");
+    }
+}
+
+#[cfg(test)]
+mod search_origin_tests {
+    use super::*;
+
+    fn app_with(text: &str) -> App {
+        let mut app = App::new().0;
+        app.settings = crate::io::settings::Settings::default();
+        app.replace_document(text.to_owned(), DocumentMeta::untitled());
+        app
+    }
+
+    /// 走査の結果を手で届ける（裏の仕事の代わり）
+    fn finish(app: &mut App, jump: bool) {
+        let pattern = app.search.pattern().expect("語");
+        let generation = app.search.generation;
+        let found = pattern.find_all(app.document.text());
+        let _ = app.update(Message::SearchFound {
+            generation,
+            found: Ok(found),
+            jump,
+        });
+    }
+
+    fn selected_text(app: &App) -> Option<(usize, usize)> {
+        app.selected().map(|range| (range.start, range.end))
+    }
+
+    /// キャレットの後ろの一致へ飛び、それを選ぶ。F3 は選択の後ろから、端で回ると知らせる（v3.5.1）
+    #[test]
+    fn searching_starts_at_the_caret() {
+        // a の位置: 0・4・8
+        let mut app = app_with("a..\na..\na..\n");
+        app.editor.place_caret(1, 1);
+        let _ = app.update(Message::OpenSearch);
+        let _ = app.update(Message::SearchInput("a".to_owned()));
+        finish(&mut app, true);
+        assert_eq!(app.search.current, 2, "先頭の 1 件目へ戻った");
+        assert_eq!(selected_text(&app), Some((8, 9)), "一致を選ばない");
+        assert_eq!(app.search_label(), "3/3");
+        // 末尾から次へ: 先頭へ回って知らせる
+        app.notice = None;
+        let _ = app.update(Message::SearchStep(true));
+        assert_eq!(app.search.current, 0);
+        assert!(app
+            .notice
+            .as_ref()
+            .is_some_and(|n| n.text.contains("先頭から")));
+        // キャレットを自分で動かすと、番号は ? になり、次へはそこから探す
+        app.editor.place_caret(1, 2);
+        assert_eq!(app.search_label(), "?/3");
+        let _ = app.update(Message::SearchStep(true));
+        assert_eq!(app.search.current, 2);
+        let _ = app.update(Message::SearchStep(false));
+        assert_eq!(app.search.current, 1);
+    }
+
+    /// 置換は選んだ一致だけ。続けて押すと前から順に進み、先頭へ戻らない。
+    /// 一致の上に居なければ移るだけ（v3.5.1）
+    #[test]
+    fn replacing_moves_forward() {
+        let mut app = app_with("a\na\na\na\n");
+        app.editor.place_caret(1, 0);
+        let _ = app.update(Message::OpenSearch);
+        let _ = app.update(Message::ToggleReplace);
+        let _ = app.update(Message::SearchInput("a".to_owned()));
+        let _ = app.update(Message::ReplaceInput("b".to_owned()));
+        finish(&mut app, true);
+        assert_eq!(app.search.current, 1);
+        let _ = app.update(Message::ReplaceOne);
+        assert_eq!(app.document.text().to_string(), "a\nb\na\na\n");
+        // 置換のあとの走査は、次の一致へ飛ぶ（本番では結果に `jump` が付いて届く）
+        finish(&mut app, true);
+        assert_eq!(selected_text(&app), Some((4, 5)), "次の一致へ進まない");
+        let _ = app.update(Message::ReplaceOne);
+        assert_eq!(app.document.text().to_string(), "a\nb\nb\na\n");
+        // 一致の上に居なければ、置き換えずに移るだけ
+        // 置換のあとの走査は、次の一致へ飛ぶ（本番では結果に `jump` が付いて届く）
+        finish(&mut app, true);
+        app.editor.place_caret(0, 1);
+        let _ = app.update(Message::ReplaceOne);
+        assert_eq!(
+            app.document.text().to_string(),
+            "a\nb\nb\na\n",
+            "見ていない所を置き換えた"
+        );
+        assert_eq!(selected_text(&app), Some((6, 7)));
+    }
+}
+
+#[cfg(test)]
+mod settings_search_tests {
+    use super::*;
+
+    /// 検索の結果を押すと、その分類を開いて語を消す（v3.5.1）
+    #[test]
+    fn jumping_from_a_hit_opens_the_page() {
+        let mut app = App::new().0;
+        app.settings = crate::io::settings::Settings::default();
+        let _ = app.update(Message::OpenSettings);
+        let _ = app.update(Message::SettingsQuery("ミニマップ".to_owned()));
+        assert_eq!(app.settings_screen.as_ref().unwrap().query, "ミニマップ");
+        let _ = app.update(Message::SettingsJump(settings_view::SettingsPage::Editor));
+        let screen = app.settings_screen.as_ref().unwrap();
+        assert!(screen.query.is_empty());
+        assert_eq!(screen.page, settings_view::SettingsPage::Editor);
+    }
+}
+
+#[cfg(test)]
+mod link_hover_tests {
+    use super::*;
+
+    /// リンクに乗ると行き先を出し、離れると消す（v3.5.1）。編集画面では開き方も添える
+    #[test]
+    fn hovering_a_link_shows_where_it_goes() {
+        let mut app = App::new().0;
+        app.settings = crate::io::settings::Settings::default();
+        app.replace_document(
+            "[文書](sub/b.md) と [外](https://example.com/x) と [見](#head)
+"
+            .to_owned(),
+            DocumentMeta::untitled(),
+        );
+        let _ = app.update(Message::Editor(Action::HoverLink(Some((0, 0)))));
+        let shown = app.link_hover.clone().expect("出ない");
+        assert!(
+            shown.contains("sub/b.md（文書を保存すると開けます）"),
+            "{shown}"
+        );
+        assert!(shown.contains("Ctrl + クリック"), "{shown}");
+        let _ = app.update(Message::Editor(Action::HoverLink(None)));
+        assert!(app.link_hover.is_none());
+        // プレビューは見えている文字から拾う
+        let _ = app.update(Message::Preview(PreviewAction::LinkHover(Some((
+            0,
+            "外".to_owned(),
+        )))));
+        assert_eq!(app.link_hover.as_deref(), Some("https://example.com/x"));
+        let _ = app.update(Message::Preview(PreviewAction::LinkHover(Some((
+            0,
+            "見".to_owned(),
+        )))));
+        assert_eq!(app.link_hover.as_deref(), Some("#head（この文書の見出し）"));
+        // 保存してある文書なら、置き場から解決した絶対パス（無ければそう書く）
+        let dir = std::env::temp_dir().join("mdview-link-hover");
+        let _ = std::fs::create_dir_all(dir.join("sub"));
+        let _ = std::fs::write(dir.join("sub").join("b.md"), "x");
+        app.meta.path = Some(dir.join("a.md"));
+        let shown = app.describe_target("./sub/b.md");
+        assert_eq!(shown, dir.join("sub").join("b.md").display().to_string());
+        assert!(app
+            .describe_target("none.md")
+            .ends_with("（見つかりません）"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod overlay_drag_tests {
+    use super::*;
+
+    /// 掴んで動かすと角からのずれが変わり、窓の中に収まる。ダブルクリックで戻る（v3.5.1）
+    #[test]
+    fn overlays_can_be_dragged() {
+        let mut app = App::new().0;
+        app.settings = crate::io::settings::Settings::default();
+        app.window_width = 1000.0;
+        app.window_height = 700.0;
+        let _ = app.update(Message::OverlayGrab(OverlayKind::Search));
+        let _ = app.update(Message::OverlayDrag(iced::Point::new(500.0, 100.0)));
+        // 左へ 200・下へ 50
+        let _ = app.update(Message::OverlayDrag(iced::Point::new(300.0, 150.0)));
+        let _ = app.update(Message::OverlayRelease);
+        assert_eq!(app.settings.search_offset, (200.0, 50.0));
+        // 離したあとは動かない
+        let _ = app.update(Message::OverlayDrag(iced::Point::new(0.0, 0.0)));
+        assert_eq!(app.settings.search_offset, (200.0, 50.0));
+        // 通知は右下から。上へ動かすとずれが増える。右へ行きすぎても角で止まる
+        let _ = app.update(Message::OverlayGrab(OverlayKind::Notice));
+        let _ = app.update(Message::OverlayDrag(iced::Point::new(500.0, 500.0)));
+        let _ = app.update(Message::OverlayDrag(iced::Point::new(900.0, 400.0)));
+        let _ = app.update(Message::OverlayRelease);
+        assert_eq!(app.settings.notice_offset, (0.0, 100.0));
+        let _ = app.update(Message::OverlayReset(OverlayKind::Search));
+        assert_eq!(app.settings.search_offset, (0.0, 0.0));
+    }
+
+    /// 窓を縮めても、収まる所まで押し戻す
+    #[test]
+    fn offsets_stay_inside_the_area() {
+        let area = iced::Size::new(600.0, 400.0);
+        assert_eq!(
+            clamp_search_offset((900.0, 900.0), area, 440.0),
+            (148.0, 360.0)
+        );
+        assert_eq!(clamp_notice_offset((900.0, 900.0), area), (400.0, 360.0));
+        assert_eq!(clamp_search_offset((-5.0, -5.0), area, 440.0), (0.0, 0.0));
     }
 }
 

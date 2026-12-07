@@ -197,6 +197,7 @@ fn menu_key(menu: menu::Menu) -> &'static str {
     match menu {
         menu::Menu::File => "file",
         menu::Menu::Edit => "edit",
+        menu::Menu::Search => "search",
         menu::Menu::View => "view",
         menu::Menu::Go => "go",
         menu::Menu::Plugins => "plugins",
@@ -319,9 +320,9 @@ impl App {
         if self.command_palette.is_some() {
             return Some(Message::CloseCommandPalette);
         }
-        // 打鍵の一覧（v3 R-16）
-        if self.key_list.is_some() {
-            return Some(Message::CloseKeyList);
+        // マクロの名前（v3.5.1）
+        if self.aids.macros.naming.is_some() {
+            return Some(Message::Aid(super::aids::Aid::MacroDiscard));
         }
         // プラグインのパネル
         if self.plugin_panel.is_some() {
@@ -770,11 +771,6 @@ impl App {
                 "",
                 Message::EggPoke(crate::render::EggSpot::Corner),
             ));
-            out.push(Element::new(
-                "about.seek_note",
-                "text",
-                super::ABOUT_SEEK_NOTE,
-            ));
             out.push(Element::button(
                 "about.close",
                 "閉じる",
@@ -1150,7 +1146,7 @@ impl App {
                 |v| Some(Message::SearchInput(v.to_owned())),
             ));
             let mut count = Element::new("search.count", "text", "一致");
-            count.value = Some(self.search.label());
+            count.value = Some(self.search_label());
             out.push(count);
             let any = !self.search.matches.is_empty();
             out.push(
@@ -1229,7 +1225,8 @@ impl App {
                 }
             }
         }
-        // コマンドパレット（v2.4.0 R-02）。**押せない項目は押せない要素として出す**
+        // コマンドパレット（v2.4.0 R-02）。**押せない項目は押せない要素として出す**。
+        // 打鍵の一覧（F1）もここ（v3.5.1。打鍵のあるものだけに絞った中身になる）
         if let Some(query) = &self.command_palette {
             out.push(Element::textbox(
                 "palette.query",
@@ -1258,6 +1255,32 @@ impl App {
                 out.push(element);
             }
         }
+        // 記録を終えたマクロの名前（v3.5.1）
+        if let Some(naming) = &self.aids.macros.naming {
+            use super::aids::Aid;
+            out.push(Element::textbox(
+                "macro.title",
+                "タイトル",
+                &naming.title,
+                |v| Some(Message::Aid(Aid::MacroTitle(v.to_owned()))),
+            ));
+            out.push(Element::textbox(
+                "macro.description",
+                "説明",
+                &naming.description,
+                |v| Some(Message::Aid(Aid::MacroDescription(v.to_owned()))),
+            ));
+            out.push(Element::button(
+                "macro.save",
+                "保存",
+                Message::Aid(Aid::MacroSave),
+            ));
+            out.push(Element::button(
+                "macro.discard",
+                "保存しない",
+                Message::Aid(Aid::MacroDiscard),
+            ));
+        }
         // プラグインのパネル（文字・ボタン。区切り線は数えない）
         if let Some(panel) = &self.plugin_panel {
             out.push(Element::new("plugin.panel", "text", panel.title.as_str()));
@@ -1282,25 +1305,6 @@ impl App {
                     }
                     super::plugins::PanelItem::Separator => {}
                 }
-            }
-        }
-        // 打鍵の一覧（v3 R-16）。1 行ずつ、名前と打鍵
-        if let Some(query) = &self.key_list {
-            out.push(Element::textbox(
-                "keys.query",
-                "名前か打鍵で絞り込む",
-                query,
-                |v| Some(Message::KeyListInput(v.to_owned())),
-            ));
-            out.push(Element::button(
-                "keys.close",
-                "閉じる",
-                Message::CloseKeyList,
-            ));
-            for (index, (title, accel)) in self.key_list_shown(query).into_iter().enumerate() {
-                let mut element = Element::new(format!("keys.item.{index}"), "listitem", title);
-                element.value = Some(accel);
-                out.push(element);
             }
         }
         // 大きすぎるファイルの帯（v3 R-12）
