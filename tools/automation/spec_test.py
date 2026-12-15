@@ -735,7 +735,8 @@ def settings_screen_opens_and_covers(ctx):
     assert pages == [
         "settings.page.window", "settings.page.editor", "settings.page.preview",
         "settings.page.appearance", "settings.page.file", "settings.page.assist",
-        "settings.page.snippets", "settings.page.compare", "settings.page.slides", "settings.page.mcp", "settings.page.keys",
+        "settings.page.snippets", "settings.page.compare", "settings.page.slides", "settings.page.mcp",
+        "settings.page.ai", "settings.page.keys",
     ], pages
     app.key("Escape")
     app.key("Ctrl+,")

@@ -219,6 +219,7 @@ fn page_key(page: SettingsPage) -> &'static str {
         SettingsPage::Compare => "compare",
         SettingsPage::Slides => "slides",
         SettingsPage::Mcp => "mcp",
+        SettingsPage::Ai => "ai",
         SettingsPage::Keys => "keys",
     }
 }
@@ -1627,6 +1628,8 @@ impl App {
                 })
                 .collect::<serde_json::Map<_, _>>(),
         });
+        // AI パネル（v4.0.0）。`json!` の入れ子の上限を超えるため、後から足す
+        state["ai"] = self.ai_automation_state();
         // **v2.4.0 から足したものは後から入れる**（1 つの `json!` ではマクロの深さの上限に届く）
         // 背景画像（R-01）。読めた画像の大きさ・読めない理由・送り量
         state["backdrop"] = json!({
@@ -1741,6 +1744,18 @@ impl App {
         match cmd {
             "ping" => reply_ok(&id, json!({ "version": env!("CARGO_PKG_VERSION") })),
             "state" => reply_ok(&id, self.automation_state()),
+            // AI パネル（v4.0.0）。`{"cmd":"ai","action":"send","value":"…"}` など
+            "ai" => {
+                let action = arg("action").unwrap_or_default();
+                let value = arg("value");
+                match self.ai_automation(&action, value.as_deref()) {
+                    Ok(task) => {
+                        reply_ok(&id, Value::Null);
+                        return task;
+                    }
+                    Err(reason) => reply_err(&id, reason),
+                }
+            }
             "text" => reply_ok(&id, json!(self.document.text().to_string())),
             "elements" => {
                 let list: Vec<Value> = self.elements().iter().map(Element::to_json).collect();

@@ -115,6 +115,8 @@ mod structure;
 mod table;
 mod tidy;
 mod url_open;
+// AI パネル（v4.0.0）
+pub mod ai;
 // 一般的なエディタに揃える編集の手助け（v3.4.0）
 pub mod aids;
 // 設定画面の v3.5.0 の手助けの項目
@@ -487,6 +489,8 @@ pub struct App {
     plugin_confirm: Option<plugins::PluginConfirm>,
     /// スクリプトが出したパネル
     plugin_panel: Option<plugins::Panel>,
+    /// AI パネル（v4.0.0）
+    ai: ai::AiPanel,
     /// 畳んでいる見出し（ブロックの番号。R-20）
     folded: std::collections::BTreeSet<u64>,
     /// 隠している行
@@ -945,6 +949,13 @@ fn closes_menu(message: &Message) -> bool {
             // 裏で数え終わった・比べ終わった知らせ（v3.5.0 R-08 の字数・変更の印）。
             // 打った直後にメニューを開くと、後から届いて閉じてしまう（GUI 試験で見つかった）
             | Message::Aid(aids::Aid::Counts { .. } | aids::Aid::ChangeMarks { .. })
+            // AI パネルの子プロセスから届くもの（v4.0.0）
+            | Message::Ai(
+                ai::AiMessage::Output(..)
+                    | ai::AiMessage::LoginOutput(..)
+                    | ai::AiMessage::Probed(_)
+                    | ai::AiMessage::LoggedOut(_)
+            )
             // **エディタが自分から出すもの**（利用者の操作ではない）。
             // IME の開閉は、Linux（X11）では入力の受け口が変わるたびに届く。
             // キャレットへの追従は再描画のたびに出得る。これで閉じると、
@@ -1266,6 +1277,7 @@ impl App {
                 plugin_logs: Vec::new(),
                 plugin_confirm: None,
                 plugin_panel: None,
+                ai: ai::AiPanel::new(),
                 lint: Default::default(),
                 snippet_picker: None,
                 command_palette: None,
@@ -1949,6 +1961,7 @@ impl App {
             aids: self.aid_menu(),
             mode: self.mode,
             toc_visible: self.settings.toc_visible,
+            ai_panel: self.settings.ai_panel_visible,
             scroll_sync: self.settings.scroll_sync,
             open_submenu: self.open_submenu,
             recent: &self.settings.recent,
@@ -2670,6 +2683,8 @@ impl App {
             Message::JoinLines => self.join_lines(),
             Message::InsertStamp(stamp) => self.insert(&stamp.now()),
             Message::Plugin(message) => return self.plugin_message(message),
+            Message::Ai(message) => return self.ai_message(message),
+            Message::AiWidth(delta) => self.ai_width(delta),
             Message::MatchBracket => self.match_bracket(),
             // 一般的なエディタに揃える手助け（v3.4.0）
             Message::Aid(aid) => return self.aid(aid),
@@ -3465,6 +3480,8 @@ impl App {
         self.remember_window();
         // ファイルごとの位置（v3 R-10）
         self.remember_position();
+        // AI パネルの子プロセスを止める（v4.0.0 R-10。孫プロセスも）
+        self.ai.shutdown();
         // **MCP サーバーへの居場所を消す**（v2.4.0 R-06 6b）
         crate::ipc::unregister(std::process::id());
         // 手元の HTTP を受けていたら、口と合言葉のファイルを消す（6d）
@@ -4010,7 +4027,13 @@ impl App {
         } else {
             0.0
         };
-        (self.window_width - toc - crate::render::DIVIDER_WIDTH).max(MIN_SPLIT_AREA)
+        // AI パネル（v4.0.0）も右に幅を取る
+        let ai = if self.ai_panel_shown() {
+            self.settings.ai_panel_width + crate::render::DIVIDER_WIDTH
+        } else {
+            0.0
+        };
+        (self.window_width - toc - ai - crate::render::DIVIDER_WIDTH).max(MIN_SPLIT_AREA)
     }
 
     /// 同期が効く場面か（§8 / §16.14）。
@@ -6660,6 +6683,19 @@ impl App {
                     .height(Length::Fill),
                 Divider::new(Message::TocWidth),
                 main,
+            ]
+            .into()
+        } else {
+            main
+        };
+        // AI パネル（v4.0.0 R-01）。右端。確認やダイアログを出している間も見せる（AI の頼みで出た確認もあるため）
+        let main: Element<'_, Message> = if self.ai_panel_shown() {
+            row![
+                main,
+                Divider::new(Message::AiWidth),
+                container(self.ai_panel_view())
+                    .width(Length::Fixed(self.settings.ai_panel_width))
+                    .height(Length::Fill),
             ]
             .into()
         } else {

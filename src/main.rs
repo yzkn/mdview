@@ -16,6 +16,8 @@
 // 起動した端末につなぐ。デバッグ版は開いたままにする（panic の文言を見るため）
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+// AI パネル（v4.0.0）。CLI の子プロセスとのやりとり
+mod ai;
 mod app;
 // 2 つの文書の差分（v2.3.0 R-02）
 use mdview_core::diff;

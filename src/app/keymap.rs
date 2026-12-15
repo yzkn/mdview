@@ -432,6 +432,10 @@ pub enum Command {
     ToggleToc,
     ToggleSync,
     ToggleInvisibles,
+    /// AI パネル（v4.0.0）。出す・隠す
+    ToggleAiPanel,
+    /// 選んでいる所を AI パネルに添える（v4.0.0 R-05）
+    AskAi,
     About,
     /// 打鍵の一覧（v3 R-16）
     KeyList,
@@ -440,7 +444,7 @@ pub enum Command {
 }
 
 impl Command {
-    pub const ALL: [Command; 141 + crate::app::aids::AidCommand::ALL.len()] = [
+    pub const ALL: [Command; 143 + crate::app::aids::AidCommand::ALL.len()] = [
         Self::New,
         Self::NewWindow,
         Self::Open,
@@ -580,6 +584,8 @@ impl Command {
         Self::ToggleToc,
         Self::ToggleSync,
         Self::ToggleInvisibles,
+        Self::ToggleAiPanel,
+        Self::AskAi,
         Self::About,
         Self::KeyList,
         Self::Aid(crate::app::aids::AidCommand::ALL[0]),
@@ -749,6 +755,8 @@ impl Command {
             Self::ToggleToc => "toggle_toc",
             Self::ToggleSync => "toggle_sync",
             Self::ToggleInvisibles => "toggle_invisibles",
+            Self::ToggleAiPanel => "toggle_ai_panel",
+            Self::AskAi => "ask_ai",
             Self::About => "about",
             Self::KeyList => "key_list",
             Self::Aid(command) => command.id(),
@@ -866,6 +874,8 @@ impl Command {
             Self::ToggleToc => "目次",
             Self::ToggleSync => "スクロール同期",
             Self::ToggleInvisibles => "空白・タブ・改行を表示",
+            Self::ToggleAiPanel => "AI パネル",
+            Self::AskAi => "選択範囲を AI パネルで聞く",
             Self::About => "このアプリについて",
             Self::KeyList => "打鍵の一覧",
             Self::Aid(command) => command.label(),
@@ -989,7 +999,9 @@ impl Command {
             | Self::ToggleToc
             | Self::ToggleSync
             | Self::ToggleInvisibles
+            | Self::AskAi
             | Self::About => &[],
+            Self::ToggleAiPanel => &["Ctrl+Shift+A"],
             Self::KeyList => &["F1"],
             Self::Aid(command) => command.default_keys(),
         }
@@ -1041,6 +1053,7 @@ impl Command {
                 | Self::ToggleToc
                 | Self::ToggleSync
                 | Self::ToggleInvisibles
+                | Self::ToggleAiPanel
                 | Self::About
                 | Self::KeyList
         ) || matches!(self, Self::Aid(command) if command.works_in_inputs())
@@ -1163,6 +1176,8 @@ impl Command {
             Self::ToggleToc => Message::ToggleToc,
             Self::ToggleSync => Message::ToggleSync,
             Self::ToggleInvisibles => Message::ToggleInvisibles,
+            Self::ToggleAiPanel => Message::Ai(crate::app::ai::AiMessage::Toggle),
+            Self::AskAi => Message::Ai(crate::app::ai::AiMessage::AskSelection),
             Self::About => Message::OpenAbout,
             Self::KeyList => Message::ToggleKeyList,
             Self::Aid(command) => command.message(),

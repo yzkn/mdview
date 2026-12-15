@@ -421,7 +421,7 @@ fn label_of(item: &Item) -> Option<&str> {
 const CONTEXT: [(Menu, &[Menu], &[&str]); 2] = [
     (
         Menu::EditorContext,
-        &[Menu::Edit, Menu::Search, Menu::Go],
+        &[Menu::Edit, Menu::Search, Menu::Go, Menu::View],
         &[
             "取り消し",
             "やり直し",
@@ -433,6 +433,7 @@ const CONTEXT: [(Menu, &[Menu], &[&str]); 2] = [
             "|",
             "検索・置換…",
             "選んだ文字に印を付ける（目 grep）",
+            "選択範囲を AI パネルで聞く",
             "|",
             "書式",
             "表",
@@ -547,6 +548,10 @@ const ARRANGE: [(Menu, &[&str]); 5] = [
             "スクロール同期",
             "編集画面を上下に分ける",
             "空白・タブ・改行を表示",
+            "|",
+            // AI パネル（v4.0.0）
+            "AI パネル",
+            "選択範囲を AI パネルで聞く",
             "|",
             "表示倍率",
             "ウィンドウ",
@@ -837,6 +842,8 @@ impl Item {
 pub struct Context<'a> {
     pub mode: ViewMode,
     pub toc_visible: bool,
+    /// AI パネルを出しているか（v4.0.0）
+    pub ai_panel: bool,
     pub scroll_sync: bool,
     /// 出力中・ダイアログを出している最中は、ファイル操作を止める
     pub busy: bool,
@@ -1428,6 +1435,21 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
             // 文書の統計（v3.5.0 R-05）
             aid_item(&context, AidCommand::DocumentStats),
             Item::Separator,
+            // AI パネル（v4.0.0）
+            Item::action(
+                "AI パネル",
+                c(Command::ToggleAiPanel),
+                Message::Ai(super::ai::AiMessage::Toggle),
+            )
+            .checked(context.ai_panel)
+            .access('A'),
+            Item::action(
+                "選択範囲を AI パネルで聞く",
+                c(Command::AskAi),
+                Message::Ai(super::ai::AiMessage::AskSelection),
+            )
+            .enabled(context.has_selection),
+            Item::Separator,
             // **倍率は数で出す。** 「拡大」だけでは、いまどこに居るのか分からない
             Item::action("拡大", c(Command::ZoomIn), Message::ZoomIn)
                 .enabled(context.zoom < super::ZOOM_MAX)
@@ -1934,6 +1956,7 @@ mod tests {
         Context {
             mode: ViewMode::Split,
             toc_visible: true,
+            ai_panel: false,
             scroll_sync: true,
             busy: false,
             has_selection: true,

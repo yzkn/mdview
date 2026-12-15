@@ -272,6 +272,10 @@ pub enum Message {
     TocWidth(f32),
     /// 分割の比率を動かす（px の差分）
     SplitRatio(f32),
+    /// AI パネル（v4.0.0）
+    Ai(crate::app::ai::AiMessage),
+    /// AI パネルの幅を動かす（px の差分）
+    AiWidth(f32),
     /// 目次の n 番目の見出しへ飛ぶ
     JumpTo(usize),
     /// ウィンドウの幅が変わった（つまみの換算に使う）

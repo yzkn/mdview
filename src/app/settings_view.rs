@@ -31,11 +31,13 @@ pub enum SettingsPage {
     Slides,
     /// MCP サーバー（v2.4.0 R-06 6c）
     Mcp,
+    /// AI パネル（v4.0.0 R-08）
+    Ai,
     Keys,
 }
 
 impl SettingsPage {
-    pub const ALL: [SettingsPage; 11] = [
+    pub const ALL: [SettingsPage; 12] = [
         Self::Window,
         Self::Editor,
         Self::Preview,
@@ -46,6 +48,7 @@ impl SettingsPage {
         Self::Compare,
         Self::Slides,
         Self::Mcp,
+        Self::Ai,
         Self::Keys,
     ];
 
@@ -61,6 +64,7 @@ impl SettingsPage {
             Self::Compare => "比べる",
             Self::Slides => "スライド",
             Self::Mcp => "MCP",
+            Self::Ai => "AI パネル",
             Self::Keys => "キー割り当て",
         }
     }
@@ -223,6 +227,14 @@ pub enum SettingChange {
     McpHttpPort(String),
     McpCopyToken,
     McpCopyHttpExample,
+    /// AI パネル（v4.0.0 R-08）。使うか（同意が無ければ入れない）・CLI・場所・許可のモード・作業フォルダ・送る打鍵・同意の取り消し
+    AiEnabled(bool),
+    AiAgent(crate::ai::AgentKind),
+    AiAgentPath(String),
+    AiPermissionMode(crate::ai::PermissionMode),
+    AiWorkingDir(String),
+    AiSendCtrlEnter(bool),
+    AiRevokeConsent,
     /// 窓の地（v2.4.0 R-05）
     WindowMaterial(settings::WindowMaterial),
     WindowBodyTint(bool),
@@ -558,6 +570,12 @@ pub(super) fn setting_label(key: &str) -> Option<&'static str> {
         "mcp_headless" => "窓が開いていないときも MCP を受ける",
         "mcp_http" => "MCP を手元の HTTP で受ける",
         "mcp_http_port" => "MCP の HTTP のポート",
+        "ai_panel_enabled" => "AI パネルを使う",
+        "ai_agent" => "AI パネルで使う CLI",
+        "ai_agent_path" => "CLI の実行ファイルの場所",
+        "ai_permission_mode" => "AI の道具を使う前の確認",
+        "ai_working_dir" => "CLI の作業フォルダ",
+        "ai_send_ctrl_enter" => "AI パネルは Ctrl+Enter で送る",
         _ => return None,
     })
 }
@@ -789,6 +807,14 @@ pub(super) fn page_items(page: SettingsPage, settings: &Settings) -> Vec<&'stati
         ],
         // MCP（v2.4.0 R-06 6c）。操作ごとの扱いは別の要素（`settings.mcp.<道具>`）
         SettingsPage::Mcp => vec!["mcp_enabled", "mcp_headless", "mcp_http", "mcp_http_port"],
+        SettingsPage::Ai => vec![
+            "ai_panel_enabled",
+            "ai_agent",
+            "ai_agent_path",
+            "ai_permission_mode",
+            "ai_working_dir",
+            "ai_send_ctrl_enter",
+        ],
         SettingsPage::Keys => Vec::new(),
     }
 }
@@ -849,6 +875,14 @@ pub(super) fn setting_change(key: &str, value: &str) -> Option<SettingChange> {
         "mcp_headless" => SettingChange::McpHeadless(flag()?),
         "mcp_http" => SettingChange::McpHttp(flag()?),
         "mcp_http_port" => SettingChange::McpHttpPort(value.to_owned()),
+        "ai_panel_enabled" => SettingChange::AiEnabled(flag()?),
+        "ai_agent" => SettingChange::AiAgent(crate::ai::AgentKind::from_key(value)?),
+        "ai_agent_path" => SettingChange::AiAgentPath(value.to_owned()),
+        "ai_permission_mode" => {
+            SettingChange::AiPermissionMode(crate::ai::PermissionMode::from_key(value)?)
+        }
+        "ai_working_dir" => SettingChange::AiWorkingDir(value.to_owned()),
+        "ai_send_ctrl_enter" => SettingChange::AiSendCtrlEnter(flag()?),
         _ if key.starts_with(crate::io::mcp_access::KEY_PREFIX) => SettingChange::McpPermission(
             key[crate::io::mcp_access::KEY_PREFIX.len()..].to_owned(),
             crate::io::mcp_access::Permission::parse(value),
@@ -1295,6 +1329,27 @@ impl App {
                 task = iced::clipboard::write(super::mcp_settings::client_config_example());
             }
             SettingChange::McpHttp(on) => self.settings.mcp_http = on,
+            SettingChange::AiEnabled(on) => self.ai_set_enabled(on),
+            SettingChange::AiAgent(kind) => {
+                self.settings.ai_agent = kind.key().to_owned();
+                self.ai_agent_changed();
+            }
+            SettingChange::AiAgentPath(path) => {
+                if !path.contains('"') && !path.contains('\n') {
+                    self.settings.ai_agent_path = path;
+                    self.ai_agent_changed();
+                }
+            }
+            SettingChange::AiPermissionMode(mode) => {
+                self.settings.ai_permission_mode = mode.key().to_owned()
+            }
+            SettingChange::AiWorkingDir(dir) => {
+                if !dir.contains('"') && !dir.contains('\n') {
+                    self.settings.ai_working_dir = dir;
+                }
+            }
+            SettingChange::AiSendCtrlEnter(on) => self.settings.ai_send_ctrl_enter = on,
+            SettingChange::AiRevokeConsent => self.ai_revoke_consent(),
             SettingChange::McpHttpPort(value) => {
                 if let Some(screen) = self.settings_screen.as_mut() {
                     screen.mcp_http_port.clone_from(&value);
@@ -1497,6 +1552,7 @@ impl App {
                 SettingsPage::Compare => self.compare_page(),
                 SettingsPage::Slides => self.slides_page(),
                 SettingsPage::Mcp => self.mcp_page(screen),
+                SettingsPage::Ai => self.ai_page(),
                 SettingsPage::Keys => self.keys_page(screen),
             }
         };

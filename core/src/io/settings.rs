@@ -710,6 +710,21 @@ pub struct Settings {
     /// 手元の HTTP で受けるか・その口（v2.4.0 R-06 6d。127.0.0.1 だけ）
     pub mcp_http: bool,
     pub mcp_http_port: u16,
+    /// AI パネル（v4.0.0）。使うか（**既定は切る**。入れるには外部通信への同意が要る）・同意した日時
+    pub ai_panel_enabled: bool,
+    pub ai_consent_at: String,
+    /// パネルを出しているか・幅（窓ごと）
+    pub ai_panel_visible: bool,
+    pub ai_panel_width: f32,
+    /// 使う CLI（`claude-code`・`copilot`）・実行ファイルの場所（空なら `PATH` から探す）
+    pub ai_agent: String,
+    pub ai_agent_path: String,
+    /// 許可のモード（`ask`・`accept-edits`・`plan`）。**全部を確認なしで通すモードは持たない**
+    pub ai_permission_mode: String,
+    /// CLI の作業フォルダ（空なら文書のフォルダ）
+    pub ai_working_dir: String,
+    /// `Ctrl+Enter` で送る（切れば `Enter` で送り、`Shift+Enter` で改行）
+    pub ai_send_ctrl_enter: bool,
     /// Marp の文書をスライドに分けて見せる（v2.4.0 R-07 7a）
     pub marp_slides: bool,
     /// Marp の指示を補う（候補と検査。v2.4.0 R-07 7b）
@@ -1028,6 +1043,15 @@ impl Default for Settings {
             mcp_permissions: std::collections::BTreeMap::new(),
             mcp_http: false,
             mcp_http_port: MCP_HTTP_PORT,
+            ai_panel_enabled: false,
+            ai_consent_at: String::new(),
+            ai_panel_visible: false,
+            ai_panel_width: AI_PANEL_WIDTH,
+            ai_agent: AI_AGENTS[0].to_owned(),
+            ai_agent_path: String::new(),
+            ai_permission_mode: AI_PERMISSION_MODES[0].to_owned(),
+            ai_working_dir: String::new(),
+            ai_send_ctrl_enter: false,
             marp_slides: true,
             marp_assist: true,
             marp_present_info: false,
@@ -1136,6 +1160,14 @@ fn settings_base() -> Option<PathBuf> {
 /// 文字列の値を引用符で括って書けるか。
 ///
 /// **引用符と改行を含むものは書かない。** 書けても読み戻せない
+/// AI パネル（v4.0.0）の幅の既定と範囲
+pub const AI_PANEL_WIDTH: f32 = 420.0;
+pub const AI_PANEL_WIDTH_MIN: f32 = 260.0;
+pub const AI_PANEL_WIDTH_MAX: f32 = 1000.0;
+/// AI パネルの CLI と許可のモードの名前（先頭が既定）
+pub const AI_AGENTS: [&str; 2] = ["claude-code", "copilot"];
+pub const AI_PERMISSION_MODES: [&str; 3] = ["ask", "accept-edits", "plan"];
+
 fn quotable(text: &str) -> bool {
     !text.contains('"') && !text.contains('\n') && !text.contains('\r')
 }
@@ -1413,6 +1445,25 @@ impl Settings {
             self.mcp_enabled, self.mcp_headless, self.mcp_http, self.mcp_http_port,
         ));
         out.push_str(&super::mcp_access::to_toml(&self.mcp_permissions));
+        // AI パネル（v4.0.0）
+        out.push_str(&format!(
+            "ai_panel_enabled = {}\nai_panel_visible = {}\nai_panel_width = {}\nai_agent = \"{}\"\nai_permission_mode = \"{}\"\nai_send_ctrl_enter = {}\n",
+            self.ai_panel_enabled,
+            self.ai_panel_visible,
+            self.ai_panel_width,
+            self.ai_agent,
+            self.ai_permission_mode,
+            self.ai_send_ctrl_enter,
+        ));
+        for (key, value) in [
+            ("ai_consent_at", &self.ai_consent_at),
+            ("ai_agent_path", &self.ai_agent_path),
+            ("ai_working_dir", &self.ai_working_dir),
+        ] {
+            if !value.is_empty() && quotable(value) {
+                out.push_str(&format!("{key} = \"{value}\"\n"));
+            }
+        }
         // スライド（v2.4.0 R-07）
         out.push_str(&format!(
             "marp_slides = {}\nmarp_assist = {}\nmarp_present_info = {}\nmarp_export_format = \"{}\"\n",
@@ -1506,7 +1557,7 @@ impl Settings {
     /// 外部クレートを使わない。読むのは平らな数項目だけで、
     /// TOML の全機能は要らない。
     pub fn from_toml(text: &str) -> Self {
-        const BOOL_KEYS: [&str; 67] = [
+        const BOOL_KEYS: [&str; 70] = [
             "toc_visible",
             "scroll_sync",
             "show_invisibles",
@@ -1560,6 +1611,10 @@ impl Settings {
             "mcp_enabled",
             "mcp_headless",
             "mcp_http",
+            // AI パネル（v4.0.0）
+            "ai_panel_enabled",
+            "ai_panel_visible",
+            "ai_send_ctrl_enter",
             // スライド（v2.4.0 R-07 7a）
             "marp_slides",
             "marp_assist",
@@ -1775,6 +1830,21 @@ impl Settings {
                 "mcp_enabled" => settings.mcp_enabled = flag,
                 "mcp_headless" => settings.mcp_headless = flag,
                 "mcp_http" => settings.mcp_http = flag,
+                "ai_panel_enabled" => settings.ai_panel_enabled = flag,
+                "ai_panel_visible" => settings.ai_panel_visible = flag,
+                "ai_send_ctrl_enter" => settings.ai_send_ctrl_enter = flag,
+                "ai_consent_at" => settings.ai_consent_at = value.to_owned(),
+                "ai_agent_path" => settings.ai_agent_path = value.to_owned(),
+                "ai_working_dir" => settings.ai_working_dir = value.to_owned(),
+                "ai_agent" if AI_AGENTS.contains(&value) => settings.ai_agent = value.to_owned(),
+                "ai_permission_mode" if AI_PERMISSION_MODES.contains(&value) => {
+                    settings.ai_permission_mode = value.to_owned()
+                }
+                "ai_panel_width" => {
+                    if let Some(parsed) = ranged(value, AI_PANEL_WIDTH_MIN..=AI_PANEL_WIDTH_MAX) {
+                        settings.ai_panel_width = parsed;
+                    }
+                }
                 "marp_slides" => settings.marp_slides = flag,
                 "marp_assist" => settings.marp_assist = flag,
                 "marp_present_info" => settings.marp_present_info = flag,
@@ -2196,6 +2266,8 @@ impl Settings {
         self.toc_visible = from.toc_visible;
         self.toc_width = from.toc_width;
         self.split_ratio = from.split_ratio;
+        self.ai_panel_visible = from.ai_panel_visible;
+        self.ai_panel_width = from.ai_panel_width;
         self.zoom = from.zoom;
         self.scroll_sync = from.scroll_sync;
     }
@@ -2379,6 +2451,15 @@ mod tests {
             .collect(),
             mcp_http: true,
             mcp_http_port: 40000,
+            ai_panel_enabled: true,
+            ai_consent_at: "2026-12-15 10:00".to_owned(),
+            ai_panel_visible: true,
+            ai_panel_width: 500.0,
+            ai_agent: "copilot".to_owned(),
+            ai_agent_path: "C:\\tools\\agent.exe".to_owned(),
+            ai_permission_mode: "plan".to_owned(),
+            ai_working_dir: "/home/me/work".to_owned(),
+            ai_send_ctrl_enter: true,
             marp_slides: false,
             marp_assist: false,
             marp_present_info: true,
@@ -2699,6 +2780,18 @@ mod tests {
         let whole =
             Settings::from_toml("last_x = 10\nlast_y = 20\nlast_width = 800\nlast_height = 600\n");
         assert!(whole.last_window.is_some());
+    }
+
+    /// AI パネルの選択肢は決まった名前だけを採る（v4.0.0）。
+    #[test]
+    fn ai_choices_are_checked() {
+        let settings = Settings::from_toml(
+            "ai_agent = \"other\"\nai_permission_mode = \"bypassPermissions\"\nai_panel_width = 5",
+        );
+        assert_eq!(settings.ai_agent, "claude-code");
+        assert_eq!(settings.ai_permission_mode, "ask");
+        assert_eq!(settings.ai_panel_width, AI_PANEL_WIDTH);
+        assert!(!Settings::default().ai_panel_enabled);
     }
 
     /// 画像の置き場は文書の外へ出られない（R-17）。
