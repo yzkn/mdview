@@ -45,13 +45,13 @@ mod platform {
         let result = unsafe { SHFileOperationW(&mut operation) };
         if result != 0 || operation.fAnyOperationsAborted != 0 {
             return Err(format!(
-                "{}: ごみ箱へ入れられませんでした（{result:#x}）",
+                "{}: ごみ箱へ移動できませんでした（{result:#x}）",
                 path.display()
             ));
         }
         if path.exists() {
             // ごみ箱の無いドライブでは、確かめずに消すことがある。消えていなければ失敗とみなす
-            return Err(format!("{}: ごみ箱へ入れられませんでした", path.display()));
+            return Err(format!("{}: ごみ箱へ移動できませんでした", path.display()));
         }
         Ok(())
     }
@@ -66,7 +66,7 @@ mod platform {
         let trash = Path::new(&home).join(".Trash");
         super::move_into(path, &trash).map(|_| ()).map_err(|error| {
             format!(
-                "{}: ごみ箱へ入れられませんでした（{error}）",
+                "{}: ごみ箱へ移動できませんでした（{error}）",
                 path.display()
             )
         })
@@ -90,7 +90,7 @@ mod platform {
     pub fn to_trash(path: &Path) -> Result<(), String> {
         let fail = |error: String| {
             format!(
-                "{}: ごみ箱へ入れられませんでした（{error}）",
+                "{}: ごみ箱へ移動できませんでした（{error}）",
                 path.display()
             )
         };

@@ -34,7 +34,7 @@ impl Group {
 pub const KEYS: [(&str, &str, Group); 21] = [
     ("ui.background", "背景", Group::Ui),
     ("ui.text", "文字", Group::Ui),
-    ("ui.primary", "強調色（ボタン・選んでいるもの）", Group::Ui),
+    ("ui.primary", "強調色（ボタン・選択中の項目）", Group::Ui),
     ("editor.heading", "見出し", Group::Editor),
     ("editor.emphasis", "強調", Group::Editor),
     ("editor.code", "コード", Group::Editor),
@@ -42,7 +42,7 @@ pub const KEYS: [(&str, &str, Group); 21] = [
     ("editor.quote", "引用", Group::Editor),
     (
         "editor.marker",
-        "印（リスト・表・見出しの #）",
+        "記号（リスト・表・見出しの #）",
         Group::Editor,
     ),
     ("preview.heading", "見出し", Group::Preview),
@@ -50,7 +50,7 @@ pub const KEYS: [(&str, &str, Group); 21] = [
     ("preview.emphasis", "強調", Group::Preview),
     (
         "preview.code_background",
-        "インラインのコードの地",
+        "インラインコードの背景",
         Group::Preview,
     ),
     ("preview.keyword", "コードのキーワード", Group::Preview),

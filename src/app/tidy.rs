@@ -63,15 +63,15 @@ impl App {
     pub(super) fn tidy(&mut self, tool: Tool, trigger: Trigger) {
         if !self.tidy_enabled(tool, trigger) {
             let what = match tool {
-                Tool::Lint => "検査の直し",
-                Tool::Format => "Markdown を整える",
+                Tool::Lint => "検査の修正",
+                Tool::Format => "Markdown を整形",
             };
             let how = match trigger {
                 Trigger::Key => "ショートカットキー",
                 _ => "メニュー",
             };
             self.notice = Some(super::notice::Notice::plain(format!(
-                "{what}は、{how}からは当てない設定です（設定 → 編集補助）"
+                "{what}は、{how}からは適用しない設定です（設定 → 編集補助）"
             )));
             return;
         }

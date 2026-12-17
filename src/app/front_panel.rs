@@ -258,8 +258,10 @@ impl App {
             // 読めない形なら、その旨だけを小さく出す（本文はいつもどおり描く）
             return self.front_unreadable().then(|| {
                 container(
-                    text("frontmatter は欄で読めない形なので、本文に原文のまま出しています")
-                        .size(11),
+                    text(
+                        "frontmatter は欄で表示できない形式なので、本文に原文のまま表示しています",
+                    )
+                    .size(11),
                 )
                 .width(Length::Fill)
                 .padding([2, 8])
@@ -352,7 +354,7 @@ impl App {
                     list.push(
                         row![
                             input(
-                                "足す値",
+                                "追加する値",
                                 draft,
                                 Box::new(move |value| send(FrontAction::ItemDraft(index, value))),
                             ),
@@ -373,10 +375,10 @@ impl App {
                             .size(12)
                             .height(Length::Fixed(120.0)),
                         row![
-                            button(text("当てる").size(11))
+                            button(text("適用").size(11))
                                 .padding([2, 10])
                                 .on_press_maybe(editable.then_some(send(FrontAction::ApplyNested))),
-                            button(text("やめる").size(11))
+                            button(text("キャンセル").size(11))
                                 .padding([2, 10])
                                 .style(button::secondary)
                                 .on_press(send(FrontAction::CancelNested)),
@@ -390,7 +392,7 @@ impl App {
                             .size(11)
                             .font(crate::render::fonts::mono())
                             .width(Length::Fill),
-                        button(text("原文で直す").size(11))
+                        button(text("原文で編集").size(11))
                             .padding([1, 8])
                             .style(button::secondary)
                             .on_press_maybe(
@@ -406,7 +408,7 @@ impl App {
                     label,
                     container(value).width(Length::Fill),
                     // 項目ごと消す（並びの値の ✕ と見分けられるよう、字にする）
-                    button(text("消す").size(11))
+                    button(text("削除").size(11))
                         .padding([1, 6])
                         .style(button::text)
                         .on_press_maybe(editable.then_some(send(FrontAction::RemoveEntry(index))))
@@ -429,7 +431,7 @@ impl App {
                         &self.front.new_value,
                         Box::new(move |value| send(FrontAction::NewValue(value))),
                     ),
-                    button(text("項目を足す").size(11))
+                    button(text("項目を追加").size(11))
                         .padding([2, 8])
                         .on_press(send(FrontAction::AddEntry)),
                 ]

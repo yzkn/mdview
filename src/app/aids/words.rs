@@ -143,7 +143,7 @@ impl App {
         let before = &content[..column_byte];
         let prefix_len = prefix_len(before);
         if prefix_len == 0 || self.editor.anchor.is_some() {
-            return Err("補う語がありません（語の途中で押してください）".to_owned());
+            return Err("補完する単語がありません（単語の途中で押してください）".to_owned());
         }
         let prefix = &before[column_byte - prefix_len..];
         let rope = self.document.text();

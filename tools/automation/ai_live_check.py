@@ -68,6 +68,9 @@ with Mdview(exe, doc, timeout=60.0, env=env) as app:
     app.set_setting("ai_agent", agent)
     app.set_setting("ai_panel_enabled", "true")
     app.set_setting("ai_consent_at", "2026-12-15 10:00")
+    # v4.1.0 から同意は質問先ごと
+    app.set_setting("ai_agents", agent)
+    app.set_setting("ai_consents", f"{agent}=2026-12-15 10:00")
     app.key("Ctrl+Shift+A")
     app.request("ai", action="probe")
     for _ in range(60):

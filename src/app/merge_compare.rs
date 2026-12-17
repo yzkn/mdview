@@ -375,9 +375,9 @@ impl App {
         screen.refresh_marks();
         let conflicts = screen.conflicts();
         self.notice = Some(super::notice::Notice::plain(if conflicts == 0 {
-            "衝突はありません。片側だけの変更を取り込みました（結果を保存してください）".to_owned()
+            "競合はありません。片側だけの変更を取り込みました（結果を保存してください）".to_owned()
         } else {
-            format!("衝突が {conflicts} か所あります。左・右・両方のどれを取るか決めてください")
+            format!("競合が {conflicts} か所あります。左・右・両方のどれを採用するか選んでください")
         }));
         self.merge_screen = Some(screen);
         if conflicts > 0 {
@@ -595,7 +595,7 @@ impl App {
         let remaining = screen.remaining();
         let summary = if conflicts == 0 {
             format!(
-                "衝突はありません（取り込んだ変更 {} か所）",
+                "競合はありません（取り込んだ変更 {} か所）",
                 screen.regions.len()
             )
         } else {
@@ -617,10 +617,10 @@ impl App {
             text("3 つのファイルをマージ").size(15),
             text(summary).size(12).width(Length::Fill),
             text(position).size(12),
-            small("▲ 前の衝突", any.then_some(MergeMessage::Previous)),
-            small("▼ 次の衝突", any.then_some(MergeMessage::Next)),
-            take("左を取る", Take::Left),
-            take("右を取る", Take::Right),
+            small("▲ 前の競合", any.then_some(MergeMessage::Previous)),
+            small("▼ 次の競合", any.then_some(MergeMessage::Next)),
+            take("左を採用", Take::Left),
+            take("右を採用", Take::Right),
             take("両方（左が先）", Take::LeftThenRight),
             take("両方（右が先）", Take::RightThenLeft),
             small("保存…", Some(MergeMessage::Save)),
@@ -647,7 +647,7 @@ impl App {
             };
         if screen.confirm_save {
             body = body.push(confirm(
-                format!("衝突が {remaining} か所残っています。このまま保存しますか。"),
+                format!("競合が {remaining} か所残っています。このまま保存しますか?"),
                 "このまま保存する",
                 MergeMessage::ConfirmSave(true),
                 MergeMessage::ConfirmSave(false),
@@ -692,7 +692,7 @@ impl App {
             .width(Length::FillPortion(1))
             .into()
         };
-        let mut result_title = "結果（直せる）".to_owned();
+        let mut result_title = "結果（編集可能）".to_owned();
         if screen.result.meta.dirty {
             result_title.push_str(" ●");
         }
@@ -700,13 +700,13 @@ impl App {
             row![
                 pane(
                     MergePane::Left,
-                    format!("{}（読むだけ）", screen.left_title),
+                    format!("{}（読み取り専用）", screen.left_title),
                     0
                 ),
                 pane(MergePane::Result, result_title, 1),
                 pane(
                     MergePane::Right,
-                    format!("{}（読むだけ）", screen.right_title),
+                    format!("{}（読み取り専用）", screen.right_title),
                     2
                 ),
             ]

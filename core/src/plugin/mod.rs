@@ -393,7 +393,7 @@ fn read_manifest(path: &Path) -> Result<Option<Manifest>, String> {
         return Err(format!("{MANIFEST} が大きすぎます（1 MB まで）"));
     }
     let bytes =
-        std::fs::read(path).map_err(|error| format!("{MANIFEST} を読めません（{error}）"))?;
+        std::fs::read(path).map_err(|error| format!("{MANIFEST} を読み込めません（{error}）"))?;
     parse_manifest(&bytes).map(Some)
 }
 
@@ -401,7 +401,7 @@ fn read_manifest(path: &Path) -> Result<Option<Manifest>, String> {
 pub fn parse_manifest(bytes: &[u8]) -> Result<Manifest, String> {
     let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
     serde_json::from_slice(bytes)
-        .map_err(|error| format!("{MANIFEST} の書き方が違います（{error}）"))
+        .map_err(|error| format!("{MANIFEST} の書式が正しくありません（{error}）"))
 }
 
 impl Catalog {
@@ -436,7 +436,7 @@ impl Catalog {
             return;
         }
         if self.plugins.iter().any(|p| p.manifest.id == manifest.id) {
-            problem("同じ id のプラグインが先に読まれています".to_owned());
+            problem("同じ id のプラグインがすでに読み込まれています".to_owned());
             return;
         }
         // スクリプトは**フォルダの中のものだけ**（`../` で外を指させない）
@@ -526,7 +526,7 @@ impl Catalog {
                     key: def.key.clone(),
                 }),
                 None => problems.push(format!(
-                    "打鍵 {} の操作 {} がこのプラグインにありません",
+                    "ショートカットキー {} の操作 {} がこのプラグインにありません",
                     def.key, def.command
                 )),
             }
@@ -611,11 +611,11 @@ impl Catalog {
                 ));
             } else if crate::embed::plugin::BUILTIN.contains(&language.as_str()) {
                 problems.push(format!(
-                    "コードブロックの言語 {language} は組み込みで描くので使えません"
+                    "コードブロックの言語 {language} は組み込みで描画するため使えません"
                 ));
             } else if !runner {
                 problems.push(format!(
-                    "コードブロックの言語 {language} を描く main のスクリプトも process もありません"
+                    "コードブロックの言語 {language} を描画する main のスクリプトも process もありません"
                 ));
             } else if self
                 .code_blocks

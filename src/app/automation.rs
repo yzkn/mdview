@@ -460,6 +460,13 @@ impl App {
                     menu::Item::Separator | menu::Item::Heading(_) => {}
                 }
             }
+            // メニューの外（v4.1.0 R-16）。画面では窓全体に敷いた受け口で、押すと閉じるだけ
+            let dismiss = if open.is_context() {
+                Message::DismissContextMenu
+            } else {
+                Message::DismissMenu
+            };
+            out.push(Element::new("menu.outside", "area", "メニューの外").invoke(dismiss));
         }
 
         // --- 本文を覆うもの（`view` と同じ優先順） ---
@@ -472,12 +479,12 @@ impl App {
             ));
             out.push(Element::button(
                 "mcp.allow",
-                "許可する",
+                "許可",
                 Message::McpAnswer(true),
             ));
             out.push(Element::button(
                 "mcp.deny",
-                "拒否する",
+                "拒否",
                 Message::McpAnswer(false),
             ));
             return self.with_status(out);
@@ -491,7 +498,7 @@ impl App {
             ));
             out.push(Element::button(
                 "plugin.allow",
-                "許可する",
+                "許可",
                 Message::Plugin(super::plugins::PluginMessage::Answer(true)),
             ));
             out.push(Element::button(
@@ -570,7 +577,7 @@ impl App {
                 {
                     out.push(Element::button(
                         "settings.use_current_window",
-                        "いまの窓を使う",
+                        "現在のウィンドウを使用",
                         Message::Setting(super::SettingChange::UseCurrentWindow),
                     ));
                 }
@@ -591,7 +598,7 @@ impl App {
                     }
                     out.push(Element::button(
                         "settings.snippet.add",
-                        "足す",
+                        "追加",
                         Message::Setting(super::SettingChange::Snippet(SnippetChange::Add)),
                     ));
                 }
@@ -649,11 +656,11 @@ impl App {
                     use super::palette_view::PaletteChange;
                     out.push(Element::button(
                         "settings.palette.new",
-                        "新しく作る",
+                        "新規作成",
                         Message::Setting(super::SettingChange::Palette(PaletteChange::New)),
                     ));
                     let mut select =
-                        Element::new("settings.palette.select", "combobox", "直す配色を選ぶ");
+                        Element::new("settings.palette.select", "combobox", "編集する配色を選択");
                     select.value = screen.palette.clone();
                     select.options = Some(
                         self.settings
@@ -689,7 +696,7 @@ impl App {
                     out.push(
                         Element::button(
                             "settings.clear_recent",
-                            "一覧を消す",
+                            "一覧をクリア",
                             Message::ClearRecent,
                         )
                         .enabled(!self.settings.recent.is_empty()),
@@ -725,7 +732,7 @@ impl App {
                     )
                     .checked(clash);
                     row.value = Some(if screen.capturing == Some(command) {
-                        "（打鍵を待っています）".to_owned()
+                        "（キーの入力を待っています）".to_owned()
                     } else {
                         chords.join(" / ")
                     });
@@ -738,7 +745,7 @@ impl App {
                     out.push(
                         Element::button(
                             format!("settings.key.{}.clear", command.id()),
-                            "外す",
+                            "解除",
                             Message::Setting(super::SettingChange::ClearKey(command)),
                         )
                         .enabled(!chords.is_empty()),
@@ -799,13 +806,13 @@ impl App {
             if browser.folder {
                 out.push(Element::button(
                     "browser.choose_folder",
-                    "このフォルダーを選ぶ",
+                    "このフォルダーを選択",
                     Message::BrowserChooseFolder,
                 ));
             }
             out.push(Element::button(
                 "browser.cancel",
-                "取り消し",
+                "元に戻す",
                 Message::BrowserCancel,
             ));
             out.push(Element::button(
@@ -891,25 +898,25 @@ impl App {
             for (id, label, message, on) in [
                 (
                     "folder.select_all",
-                    "全部選ぶ",
+                    "すべて選択",
                     super::FolderMessage::SelectAll,
                     idle,
                 ),
                 (
                     "folder.select_different",
-                    "違うものだけ選ぶ",
+                    "相違のみ選択",
                     super::FolderMessage::SelectDifferent,
                     idle,
                 ),
                 (
                     "folder.copy_right",
-                    "左 → 右へ写す…",
+                    "左 → 右へコピー…",
                     super::FolderMessage::Copy(crate::diff::folder::Direction::LeftToRight),
                     idle && selected,
                 ),
                 (
                     "folder.copy_left",
-                    "右 → 左へ写す…",
+                    "右 → 左へコピー…",
                     super::FolderMessage::Copy(crate::diff::folder::Direction::RightToLeft),
                     idle && selected,
                 ),
@@ -920,13 +927,13 @@ impl App {
                 if !copy.running && copy.failures.is_empty() {
                     out.push(Element::button(
                         "folder.copy_start",
-                        "写す",
+                        "コピー",
                         Message::Folder(super::FolderMessage::CopyStart),
                     ));
                     let mut delete = Element::new(
                         "folder.copy_delete",
                         "checkbox",
-                        "写す先にしか無いものを消す",
+                        "コピー先にだけあるファイルを削除",
                     )
                     .checked(copy.delete_extra)
                     .enabled(!copy.plan.extra.is_empty());
@@ -974,12 +981,12 @@ impl App {
         if self.draft.is_some() {
             out.push(Element::button(
                 "draft.restore",
-                "戻す",
+                "復元",
                 Message::RestoreDraft,
             ));
             out.push(Element::button(
                 "draft.discard",
-                "捨てる",
+                "破棄",
                 Message::DiscardDraft,
             ));
             return self.with_status(out);
@@ -1086,7 +1093,7 @@ impl App {
         if let Some(dialog) = &self.export_dialog {
             for (key, kind, label) in [
                 ("all", RangeKind::All, "文書全体"),
-                ("heading", RangeKind::Heading, "見出しを選ぶ"),
+                ("heading", RangeKind::Heading, "見出しを選択"),
                 ("pages", RangeKind::Pages, "ページを指定"),
             ] {
                 out.push(
@@ -1318,13 +1325,13 @@ impl App {
                 ));
                 out.push(Element::button(
                     "large.cancel",
-                    "やめる",
+                    "キャンセル",
                     Message::DismissWholeConfirm,
                 ));
             } else {
                 out.push(Element::button(
                     "large.open_whole",
-                    "全部を開く",
+                    "すべて開く",
                     Message::OpenWhole(false),
                 ));
             }
@@ -1332,7 +1339,7 @@ impl App {
         if self.watch.changed {
             out.push(Element::button(
                 "external.reload",
-                "読み直す",
+                "再読み込み",
                 Message::ReloadExternal,
             ));
             out.push(Element::button(
@@ -1347,7 +1354,7 @@ impl App {
             out.push(progress);
             out.push(Element::button(
                 "export.cancel",
-                "取り消し",
+                "元に戻す",
                 Message::CancelExport,
             ));
         }
@@ -1799,7 +1806,7 @@ impl App {
                     return Task::none();
                 };
                 let Some(chord) = Chord::parse(&text) else {
-                    reply_err(&id, format!("打鍵として読めません: {text}"));
+                    reply_err(&id, format!("ショートカットキーとして読めません: {text}"));
                     return Task::none();
                 };
                 // **設定画面で打鍵を待っているなら、それに割り当てる**（画面と同じ）
@@ -1933,7 +1940,10 @@ impl App {
                     _ => None,
                 });
                 let Some(action) = action else {
-                    reply_err(&id, format!("この打鍵には何も割り当たっていません: {text}"));
+                    reply_err(
+                        &id,
+                        format!("このショートカットキーには何も割り当たっていません: {text}"),
+                    );
                     return Task::none();
                 };
                 let task = self.update(Message::Editor(action));
@@ -2117,7 +2127,7 @@ impl App {
                 return iced::window::latest().then(move |window| {
                     let id = id.clone();
                     let Some(window) = window else {
-                        reply_err(&id, "窓がありません");
+                        reply_err(&id, "ウィンドウがありません");
                         return Task::none();
                     };
                     iced::window::is_maximized(window).then(move |maximized| {
@@ -2193,7 +2203,7 @@ impl App {
                             }
                         }),
                         None => {
-                            reply_err(&id, "窓がありません");
+                            reply_err(&id, "ウィンドウがありません");
                             Task::none()
                         }
                     }
@@ -2317,6 +2327,24 @@ mod tests {
         assert_eq!(app.mode, ViewMode::Preview);
     }
 
+    /// メニューを開いたまま外を押すと、閉じるだけでキャレットは動かない（v4.1.0 R-16）
+    #[test]
+    fn pressing_outside_the_menu_only_closes_it() {
+        let mut app = app("abc\ndef\n");
+        let before = (app.editor.cursor_line, app.editor.cursor_column);
+        for heading in ["file", "edit", "view", "go", "help"] {
+            let _ = app.automation(&format!(
+                r#"{{"id":1,"cmd":"invoke","target":"menubar.{heading}"}}"#
+            ));
+            assert!(app.open_menu.is_some(), "{heading} が開かない");
+            let _ = app.automation(r#"{"id":2,"cmd":"invoke","target":"menu.outside"}"#);
+            assert_eq!(app.open_menu, None, "{heading} が閉じない");
+            assert_eq!((app.editor.cursor_line, app.editor.cursor_column), before);
+        }
+        // 開いていなければ「メニューの外」は無い
+        assert!(!ids(&app).iter().any(|i| i == "menu.outside"));
+    }
+
     /// 押せない要素は押せない（画面と同じ）。
     #[test]
     fn disabled_elements_are_refused() {
@@ -2325,7 +2353,7 @@ mod tests {
         let undo = app
             .elements()
             .into_iter()
-            .find(|e| e.name == "取り消し")
+            .find(|e| e.name == "元に戻す")
             .expect("取り消しがある");
         assert!(!undo.enabled);
         let _ = app.automation(&format!(

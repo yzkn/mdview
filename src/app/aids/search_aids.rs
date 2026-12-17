@@ -82,7 +82,7 @@ impl App {
         if more > 0 || self.search.truncated {
             list = list.push(
                 text(format!(
-                    "ほか {more} 件以上（先頭の {MATCH_LIST_LIMIT} 件まで出します）"
+                    "ほか {more} 件以上（先頭の {MATCH_LIST_LIMIT} 件まで表示します）"
                 ))
                 .size(11),
             );
@@ -95,7 +95,7 @@ impl App {
         if self.search.scope.take().is_none() {
             let Some(range) = self.selected() else {
                 self.notice = Some(super::super::notice::Notice::plain(
-                    "範囲の中で探すには、先に範囲を選んでください".to_owned(),
+                    "選択範囲内を検索するには、先に範囲を選択してください".to_owned(),
                 ));
                 return Task::none();
             };

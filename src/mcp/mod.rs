@@ -69,10 +69,12 @@ pub struct Source {
     #[schemars(description = "Markdown の本文（path と、どちらか一方。両方あれば text を使う）")]
     pub text: Option<String>,
     #[schemars(
-        description = "true なら、開いている窓の本文を使う（pid の窓、無ければ select_window で選んだ窓、窓が 1 つならそれ）。本文を書き換える道具は、結果をその窓へ書き戻す（元に戻すで 1 回で戻る）"
+        description = "true なら、開いているウィンドウの本文を使う（pid のウィンドウ、無ければ select_window で選んだウィンドウ、ウィンドウが 1 つならそれ）。本文を書き換える道具は、結果をそのウィンドウへ書き戻す（元に戻すで 1 回で戻る）"
     )]
     pub window: Option<bool>,
-    #[schemars(description = "窓のプロセス番号（list_windows で分かる。window=true のとき）")]
+    #[schemars(
+        description = "ウィンドウのプロセス番号（list_windows で分かる。window=true のとき）"
+    )]
     pub pid: Option<u32>,
 }
 
@@ -154,21 +156,25 @@ pub struct NumberRequest {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[schemars(crate = "rmcp::schemars")]
 pub struct WindowRequest {
-    #[schemars(description = "窓のプロセス番号（省くと、選んだ窓か、窓が 1 つならそれ）")]
+    #[schemars(
+        description = "ウィンドウのプロセス番号（省くと、選んだウィンドウか、ウィンドウが 1 つならそれ）"
+    )]
     pub pid: Option<u32>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[schemars(crate = "rmcp::schemars")]
 pub struct SelectRequest {
-    #[schemars(description = "選ぶ窓のプロセス番号（list_windows で分かる）")]
+    #[schemars(description = "選ぶウィンドウのプロセス番号（list_windows で分かる）")]
     pub pid: u32,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[schemars(crate = "rmcp::schemars")]
 pub struct ReplaceRangeRequest {
-    #[schemars(description = "窓のプロセス番号（省くと、選んだ窓か、窓が 1 つならそれ）")]
+    #[schemars(
+        description = "ウィンドウのプロセス番号（省くと、選んだウィンドウか、ウィンドウが 1 つならそれ）"
+    )]
     pub pid: Option<u32>,
     #[schemars(description = "置き換える範囲の始まりの行（1 から）")]
     pub start_line: usize,
@@ -185,7 +191,9 @@ pub struct ReplaceRangeRequest {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[schemars(crate = "rmcp::schemars")]
 pub struct InsertRequest {
-    #[schemars(description = "窓のプロセス番号（省くと、選んだ窓か、窓が 1 つならそれ）")]
+    #[schemars(
+        description = "ウィンドウのプロセス番号（省くと、選んだウィンドウか、ウィンドウが 1 つならそれ）"
+    )]
     pub pid: Option<u32>,
     #[schemars(description = "入れる行（1 から）")]
     pub line: usize,
@@ -198,7 +206,9 @@ pub struct InsertRequest {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[schemars(crate = "rmcp::schemars")]
 pub struct ReplaceAllRequest {
-    #[schemars(description = "窓のプロセス番号（省くと、選んだ窓か、窓が 1 つならそれ）")]
+    #[schemars(
+        description = "ウィンドウのプロセス番号（省くと、選んだウィンドウか、ウィンドウが 1 つならそれ）"
+    )]
     pub pid: Option<u32>,
     #[schemars(description = "新しい本文（全文）")]
     pub text: String,
@@ -207,7 +217,9 @@ pub struct ReplaceAllRequest {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[schemars(crate = "rmcp::schemars")]
 pub struct SearchRequest {
-    #[schemars(description = "窓のプロセス番号（省くと、選んだ窓か、窓が 1 つならそれ）")]
+    #[schemars(
+        description = "ウィンドウのプロセス番号（省くと、選んだウィンドウか、ウィンドウが 1 つならそれ）"
+    )]
     pub pid: Option<u32>,
     #[schemars(description = "探す文字（regex=true なら正規表現）")]
     pub query: String,
@@ -224,7 +236,9 @@ pub struct SearchRequest {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[schemars(crate = "rmcp::schemars")]
 pub struct SaveAsRequest {
-    #[schemars(description = "窓のプロセス番号（省くと、選んだ窓か、窓が 1 つならそれ）")]
+    #[schemars(
+        description = "ウィンドウのプロセス番号（省くと、選んだウィンドウか、ウィンドウが 1 つならそれ）"
+    )]
     pub pid: Option<u32>,
     #[schemars(description = "保存先のパス")]
     pub path: String,
@@ -253,9 +267,13 @@ pub struct PathRequest {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[schemars(crate = "rmcp::schemars")]
 pub struct OpenInWindowRequest {
-    #[schemars(description = "窓のプロセス番号（省くと、選んだ窓か、窓が 1 つならそれ）")]
+    #[schemars(
+        description = "ウィンドウのプロセス番号（省くと、選んだウィンドウか、ウィンドウが 1 つならそれ）"
+    )]
     pub pid: Option<u32>,
-    #[schemars(description = "その窓で開くファイルのパス（いまの文書の未保存の変更は失われる）")]
+    #[schemars(
+        description = "そのウィンドウで開くファイルのパス（いまの文書の未保存の変更は失われる）"
+    )]
     pub path: String,
 }
 
@@ -287,7 +305,9 @@ pub struct SettingRequest {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[schemars(crate = "rmcp::schemars")]
 pub struct ReadOnlyRequest {
-    #[schemars(description = "窓のプロセス番号（省くと、選んだ窓か、窓が 1 つならそれ）")]
+    #[schemars(
+        description = "ウィンドウのプロセス番号（省くと、選んだウィンドウか、ウィンドウが 1 つならそれ）"
+    )]
     pub pid: Option<u32>,
     #[schemars(description = "true で読み取り専用にする、false で外す")]
     pub on: bool,
@@ -296,7 +316,7 @@ pub struct ReadOnlyRequest {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[schemars(crate = "rmcp::schemars")]
 pub struct ClipboardRequest {
-    #[schemars(description = "クリップボードへ写す文字")]
+    #[schemars(description = "クリップボードへコピーする文字")]
     pub text: String,
 }
 
@@ -514,10 +534,10 @@ impl MdviewServer {
         }
         let windows = self.live_windows().await;
         match windows.as_slice() {
-            [] => Err(format!("開いている {} の窓がありません", mdview_core::APP_NAME)),
+            [] => Err(format!("開いている {} のウィンドウがありません", mdview_core::APP_NAME)),
             [only] => Ok(only["pid"].as_u64().unwrap_or(0) as u32),
             _ => Err(format!(
-                "窓が {} つ開いています。list_windows で選び、select_window か pid で指定してください",
+                "ウィンドウが {} つ開いています。list_windows で選び、select_window か pid で指定してください",
                 windows.len()
             )),
         }
@@ -549,9 +569,14 @@ impl MdviewServer {
             .map(|pid| pid as u32);
         // **窓が無いときは受けない設定**
         if !settings.mcp_headless && self.live_windows().await.is_empty() {
-            log(tool, Permission::Deny, "窓が無いので断った", &detail);
+            log(
+                tool,
+                Permission::Deny,
+                "ウィンドウが無いので断った",
+                &detail,
+            );
             return Err(format!(
-                "{} の設定で、窓が開いていないときは受けないようにしています",
+                "{} の設定で、ウィンドウが開いていないときは受けないようにしています",
                 mdview_core::APP_NAME
             ));
         }
@@ -918,7 +943,7 @@ impl MdviewServer {
     // ---------------------------------------------------------------- 開いている窓（6b）
 
     #[tool(
-        description = "開いている窓の一覧（プロセス番号・ファイルのパス・題名・未保存か・読み取り専用か・行数・自動保存を入れているか）"
+        description = "開いているウィンドウの一覧（プロセス番号・ファイルのパス・題名・未保存か・読み取り専用か・行数・自動保存を入れているか）"
     )]
     async fn list_windows(&self) -> Result<CallToolResult, ErrorData> {
         let windows = self.live_windows().await;
@@ -926,7 +951,9 @@ impl MdviewServer {
         ok_json(json!({ "windows": windows, "selected": selected }))
     }
 
-    #[tool(description = "以後の窓の道具が相手にする窓を選ぶ（pid は list_windows で分かる）")]
+    #[tool(
+        description = "以後のウィンドウの道具が相手にするウィンドウを選ぶ（pid は list_windows で分かる）"
+    )]
     async fn select_window(
         &self,
         Parameters(SelectRequest { pid }): Parameters<SelectRequest>,
@@ -942,7 +969,7 @@ impl MdviewServer {
         }
     }
 
-    #[tool(description = "窓の本文（全文）を取る")]
+    #[tool(description = "ウィンドウの本文（全文）を取る")]
     async fn get_window_text(
         &self,
         Parameters(WindowRequest { pid }): Parameters<WindowRequest>,
@@ -958,7 +985,7 @@ impl MdviewServer {
     }
 
     #[tool(
-        description = "窓で選んでいる文字と、その範囲（行・桁は 1 から）。何も選んでいなければ空の文字とキャレットの位置"
+        description = "ウィンドウで選んでいる文字と、その範囲（行・桁は 1 から）。何も選んでいなければ空の文字とキャレットの位置"
     )]
     async fn get_selection(
         &self,
@@ -980,7 +1007,7 @@ impl MdviewServer {
     }
 
     #[tool(
-        description = "窓の本文の範囲を置き換える（行・桁は 1 から。桁は文字の数で、終わりの桁の文字の手前まで）。元に戻すで 1 回で戻る。読み取り専用の窓では断る"
+        description = "ウィンドウの本文の範囲を置き換える（行・桁は 1 から。桁は文字の数で、終わりの桁の文字の手前まで）。元に戻すで 1 回で戻る。読み取り専用のウィンドウでは断る"
     )]
     async fn replace_range(
         &self,
@@ -1004,7 +1031,9 @@ impl MdviewServer {
         }
     }
 
-    #[tool(description = "窓の本文の位置（行・桁は 1 から）に文字を入れる。元に戻すで 1 回で戻る")]
+    #[tool(
+        description = "ウィンドウの本文の位置（行・桁は 1 から）に文字を入れる。元に戻すで 1 回で戻る"
+    )]
     async fn insert_text(
         &self,
         Parameters(request): Parameters<InsertRequest>,
@@ -1024,7 +1053,7 @@ impl MdviewServer {
     }
 
     #[tool(
-        description = "窓の本文を全文置き換える（変わった範囲だけを 1 つの編集にするので、元に戻すで 1 回で戻る）"
+        description = "ウィンドウの本文を全文置き換える（変わった範囲だけを 1 つの編集にするので、元に戻すで 1 回で戻る）"
     )]
     async fn replace_window_text(
         &self,
@@ -1044,7 +1073,7 @@ impl MdviewServer {
 
     // ---------------------------------------------------------------- 保存・出力・窓・そのほか（6c）
 
-    #[tool(description = "窓の文書を上書き保存する（保存先のある文書だけ）")]
+    #[tool(description = "ウィンドウの文書を上書き保存する（保存先のある文書だけ）")]
     async fn save_document(
         &self,
         Parameters(WindowRequest { pid }): Parameters<WindowRequest>,
@@ -1052,7 +1081,9 @@ impl MdviewServer {
         self.ask_window(pid, json!({ "cmd": "save" })).await
     }
 
-    #[tool(description = "窓の文書を、名前を付けて保存する（その窓の保存先も変わる）")]
+    #[tool(
+        description = "ウィンドウの文書を、名前を付けて保存する（そのウィンドウの保存先も変わる）"
+    )]
     async fn save_document_as(
         &self,
         Parameters(SaveAsRequest { pid, path }): Parameters<SaveAsRequest>,
@@ -1062,7 +1093,7 @@ impl MdviewServer {
     }
 
     #[tool(
-        description = "文書を PDF か HTML に出力する（path・text・window=true のどれかで渡す。HTML は画像ごと 1 ファイル。PDF の行の折り返しは窓から出力したものと少し違うことがある）"
+        description = "文書を PDF か HTML に出力する（path・text・window=true のどれかで渡す。HTML は画像ごと 1 ファイル。PDF の行の折り返しはウィンドウから出力したものと少し違うことがある）"
     )]
     async fn export_document(
         &self,
@@ -1171,7 +1202,7 @@ impl MdviewServer {
         }
     }
 
-    #[tool(description = "ファイルを新しい窓で開く")]
+    #[tool(description = "ファイルを新しいウィンドウで開く")]
     async fn open_file(
         &self,
         Parameters(PathRequest { path }): Parameters<PathRequest>,
@@ -1192,12 +1223,12 @@ impl MdviewServer {
             .spawn()
         {
             Ok(child) => ok_json(json!({ "pid": child.id(), "path": path })),
-            Err(error) => failed(format!("窓を開けません: {error}")),
+            Err(error) => failed(format!("ウィンドウを開けません: {error}")),
         }
     }
 
     #[tool(
-        description = "URL の Markdown を新しい窓で、読み取り専用で開く（GitHub・GitLab・gist の画面の URL は中身の URL に読み替える）"
+        description = "URL の Markdown を新しいウィンドウで、読み取り専用で開く（GitHub・GitLab・gist の画面の URL は中身の URL に読み替える）"
     )]
     async fn open_url(
         &self,
@@ -1220,12 +1251,12 @@ impl MdviewServer {
             .spawn()
         {
             Ok(child) => ok_json(json!({ "pid": child.id(), "url": url })),
-            Err(error) => failed(format!("窓を開けません: {error}")),
+            Err(error) => failed(format!("ウィンドウを開けません: {error}")),
         }
     }
 
     #[tool(
-        description = "開いている窓で、ほかのファイルを開く（いまの文書の未保存の変更は失われる）"
+        description = "開いているウィンドウで、ほかのファイルを開く（いまの文書の未保存の変更は失われる）"
     )]
     async fn open_in_window(
         &self,
@@ -1238,7 +1269,9 @@ impl MdviewServer {
             .await
     }
 
-    #[tool(description = "窓の文書を、保存してある内容に読み直す（未保存の変更は失われる）")]
+    #[tool(
+        description = "ウィンドウの文書を、保存してある内容に読み直す（未保存の変更は失われる）"
+    )]
     async fn reload_window(
         &self,
         Parameters(WindowRequest { pid }): Parameters<WindowRequest>,
@@ -1246,7 +1279,7 @@ impl MdviewServer {
         self.ask_window(pid, json!({ "cmd": "reload" })).await
     }
 
-    #[tool(description = "窓を閉じる（未保存の変更は失われる）")]
+    #[tool(description = "ウィンドウを閉じる（未保存の変更は失われる）")]
     async fn close_window(
         &self,
         Parameters(WindowRequest { pid }): Parameters<WindowRequest>,
@@ -1254,7 +1287,9 @@ impl MdviewServer {
         self.ask_window(pid, json!({ "cmd": "close" })).await
     }
 
-    #[tool(description = "アプリを終える（開いているすべての窓を閉じる。未保存の変更は失われる）")]
+    #[tool(
+        description = "アプリを終える（開いているすべてのウィンドウを閉じる。未保存の変更は失われる）"
+    )]
     async fn quit_app(&self) -> Result<CallToolResult, ErrorData> {
         let mut closed = Vec::new();
         for window in self.live_windows().await {
@@ -1288,7 +1323,7 @@ impl MdviewServer {
     }
 
     #[tool(
-        description = "アプリの設定を変える（settings.toml の鍵と値。開いている窓にもすぐ効く。mcp_ で始まる鍵は変えられない）"
+        description = "アプリの設定を変える（settings.toml の鍵と値。開いているウィンドウにもすぐ効く。mcp_ で始まる鍵は変えられない）"
     )]
     async fn set_setting(
         &self,
@@ -1326,7 +1361,9 @@ impl MdviewServer {
         }
     }
 
-    #[tool(description = "窓の読み取り専用を切り替える（on=true で読み取り専用、false で外す）")]
+    #[tool(
+        description = "ウィンドウの読み取り専用を切り替える（on=true で読み取り専用、false で外す）"
+    )]
     async fn set_read_only(
         &self,
         Parameters(ReadOnlyRequest { pid, on }): Parameters<ReadOnlyRequest>,
@@ -1336,7 +1373,7 @@ impl MdviewServer {
     }
 
     #[tool(
-        description = "文字をクリップボードへ写す（いまクリップボードにあるものは上書きされる）"
+        description = "文字をクリップボードへコピーする（いまクリップボードにあるものは上書きされる）"
     )]
     async fn copy_to_clipboard(
         &self,
@@ -1375,7 +1412,7 @@ impl MdviewServer {
     }
 
     #[tool(
-        description = "窓の本文を探す（文字か正規表現。既定は大文字と小文字を区別しない）。一致した所の行・桁（1 から）と文字を返す（200 件まで）"
+        description = "ウィンドウの本文を探す（文字か正規表現。既定は大文字と小文字を区別しない）。一致した所の行・桁（1 から）と文字を返す（200 件まで）"
     )]
     async fn search_window(
         &self,
@@ -1402,7 +1439,7 @@ impl MdviewServer {
     }
 
     #[tool(
-        description = "窓の本文の一致する所をすべて置き換える（文字か正規表現。replacement が要る）。1 つの編集なので、元に戻すで 1 回で戻る"
+        description = "ウィンドウの本文の一致する所をすべて置き換える（文字か正規表現。replacement が要る）。1 つの編集なので、元に戻すで 1 回で戻る"
     )]
     async fn replace_in_window(
         &self,
@@ -1537,7 +1574,7 @@ mod tests {
         arguments.insert("text".to_owned(), json!("あいう"));
         assert_eq!(
             describe("save_document_as", &arguments),
-            "名前を付けて保存する（path: C:/a.md、text: 3 文字）"
+            "名前を付けて保存（path: C:/a.md、text: 3 文字）"
         );
     }
 

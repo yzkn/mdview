@@ -141,7 +141,7 @@ impl App {
                 if screen.rendered.is_none() {
                     return Task::none();
                 }
-                screen.status = Some("写しています…".to_owned());
+                screen.status = Some("コピーしています…".to_owned());
                 return png_task(screen, false);
             }
             // **写す PNG は設定の倍率で描き直す**（見せるほうはそれより大きく描いている）
@@ -149,7 +149,7 @@ impl App {
                 let rendered = match result {
                     Ok(rendered) => rendered,
                     Err(reason) => {
-                        screen.status = Some(format!("PNG を描けません: {reason}"));
+                        screen.status = Some(format!("PNG を描画できません: {reason}"));
                         return Task::none();
                     }
                 };
@@ -178,8 +178,8 @@ impl App {
             }
             FigureMessage::Copied(result) => {
                 screen.status = Some(match result {
-                    Ok(()) => "PNG としてクリップボードへ写しました".to_owned(),
-                    Err(reason) => format!("写せません: {reason}"),
+                    Ok(()) => "PNG としてクリップボードへコピーしました".to_owned(),
+                    Err(reason) => format!("コピーできません: {reason}"),
                 });
             }
             FigureMessage::SavePng => {
@@ -221,7 +221,7 @@ impl App {
         let send = |message: FigureMessage| Message::Figure(message);
         let ready = screen.rendered.is_some();
         let toolbar = row![
-            text(format!("{}を拡大して見る", kind_label(screen.kind))).size(14),
+            text(format!("{}を拡大表示", kind_label(screen.kind))).size(14),
             container(text("")).width(Length::Fill),
             button(text("全体を収める").size(12))
                 .padding([4, 10])
@@ -255,8 +255,8 @@ impl App {
                 screen.reset,
             )
             .into(),
-            (None, Some(error)) => text(format!("描けません: {error}")).size(13).into(),
-            (None, None) => text("大きく描いています…").size(13).into(),
+            (None, Some(error)) => text(format!("描画できません: {error}")).size(13).into(),
+            (None, None) => text("拡大して描画しています…").size(13).into(),
         };
         // 写す PNG の大きさ（見せるほうは大きく描いているので、倍率の比で割る）
         let size_note = screen.rendered.as_ref().map_or(String::new(), |(_, r)| {
@@ -269,7 +269,7 @@ impl App {
             )
         });
         let footer = row![
-            text("ホイールで拡大・縮小、引いて動かす。Esc で閉じる").size(11),
+            text("ホイールで拡大・縮小、ドラッグで移動。Esc で閉じる").size(11),
             container(text("")).width(Length::Fill),
             text(screen.status.clone().unwrap_or(size_note)).size(11),
         ];

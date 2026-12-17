@@ -36,7 +36,7 @@ impl App {
             TocCommand::Insert => {
                 if toc::has_toc(&text) {
                     self.notice = Some(super::notice::Notice::plain(
-                        "目次はもうあります。作り直すときは「目次を作り直す」（保存でも作り直します）"
+                        "目次はすでにあります。更新するときは「目次を更新」を使います（保存時にも更新します）"
                             .to_owned(),
                     ));
                     return;
@@ -58,7 +58,7 @@ impl App {
                 Some(updated) => self.replace_whole(&text, &updated),
                 None => {
                     self.notice = Some(super::notice::Notice::plain(
-                        "目次の印（<!-- TOC -->）がありません。「目次を入れる」で入れます"
+                        "目次のマーカー（<!-- TOC -->）がありません。「目次を挿入」で挿入してください"
                             .to_owned(),
                     ));
                 }

@@ -59,15 +59,15 @@ impl Transform {
             Transform::HalfKanaToFull => "半角カナを全角へ",
             Transform::SortAscending => "行を昇順に並べ替え",
             Transform::SortDescending => "行を降順に並べ替え",
-            Transform::UniqueLines => "重複した行を消す",
+            Transform::UniqueLines => "重複した行を削除",
             Transform::UrlEncode => "URL エンコード",
             Transform::UrlDecode => "URL デコード",
             Transform::Base64Encode => "Base64 エンコード",
             Transform::Base64Decode => "Base64 デコード",
             Transform::HtmlEscape => "HTML エスケープ",
-            Transform::HtmlUnescape => "HTML エスケープを戻す",
+            Transform::HtmlUnescape => "HTML エスケープを解除",
             Transform::ReverseLines => "行を逆順にする",
-            Transform::TitleCase => "英単語の頭を大文字に",
+            Transform::TitleCase => "英単語の先頭を大文字に",
         }
     }
 
@@ -402,7 +402,7 @@ pub fn base64_decode(text: &str) -> Result<String, &'static str> {
     if count % 4 == 1 {
         return Err("Base64 の長さが合いません");
     }
-    String::from_utf8(bytes).map_err(|_| "Base64 を戻した結果が UTF-8 の文字になりません")
+    String::from_utf8(bytes).map_err(|_| "Base64 をデコードした結果が UTF-8 の文字になりません")
 }
 
 /// HTML の特殊文字を文字参照にする（`&` は最初に）

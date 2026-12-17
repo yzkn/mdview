@@ -116,7 +116,7 @@ fn grab_image(target: Option<(std::path::PathBuf, String)>, folder: String) -> O
     let rgba = image.bytes.into_owned();
     let Some(buffer) = image::RgbaImage::from_raw(image.width as u32, image.height as u32, rgba)
     else {
-        return Some(ClipImage::Failed("画像の形式が読めません".to_owned()));
+        return Some(ClipImage::Failed("画像の形式を読み込めません".to_owned()));
     };
 
     let folder_path = directory.join(&folder);
@@ -453,7 +453,7 @@ impl App {
         };
         let Some(result) = result else {
             self.notice = Some(notice::Notice::plain(
-                "表として読めません（2 行目が区切りの行ではありません）".to_owned(),
+                "表として解釈できません（2 行目が区切りの行ではありません）".to_owned(),
             ));
             return;
         };
@@ -533,7 +533,7 @@ impl App {
             }
             ClipImage::NeedsPath => {
                 self.notice = Some(notice::Notice::plain(
-                    "画像を貼り付けるには、先に文書を保存してください（置き場が決まらないため）"
+                    "画像を貼り付けるには、先に文書を保存してください（保存先が決まらないため）"
                         .to_owned(),
                 ));
             }
@@ -583,7 +583,8 @@ impl App {
         }
         let Some(base) = self.meta.base_dir().map(std::path::Path::to_path_buf) else {
             self.notice = Some(notice::Notice::plain(
-                "画像を入れるには、先に文書を保存してください（置き場が決まらないため）".to_owned(),
+                "画像を挿入するには、先に文書を保存してください（保存先が決まらないため）"
+                    .to_owned(),
             ));
             return true;
         };
@@ -621,7 +622,7 @@ impl App {
                 }
                 if let Err(error) = std::fs::copy(path, target_dir.join(&chosen)) {
                     self.notice = Some(notice::Notice::plain(format!(
-                        "{} を写せません: {error}",
+                        "{} をコピーできません: {error}",
                         path.display()
                     )));
                     return true;
@@ -857,7 +858,7 @@ mod tests {
             crate::io::FileFormat::for_new_document(),
         );
         assert!(app.drop_image(&source));
-        assert!(docs.join("images/shot.png").exists(), "写していない");
+        assert!(docs.join("images/shot.png").exists(), "コピーしていない");
         assert_eq!(
             text(&app),
             r#"<img width="3" height="2" alt="shot" src="images/shot.png">"#

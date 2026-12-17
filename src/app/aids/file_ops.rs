@@ -61,7 +61,7 @@ impl App {
         }
         let Some(path) = self.meta.path.clone().filter(|_| self.meta.url.is_none()) else {
             self.notice = Some(Notice::plain(
-                "保存していない文書は名前を変えられません（名前を付けて保存してください）"
+                "保存していない文書はファイル名を変更できません（名前を付けて保存してください）"
                     .to_owned(),
             ));
             return Task::none();
@@ -103,12 +103,14 @@ impl App {
                 self.touch_settings();
                 self.reset_watch();
                 self.notice = Some(Notice::file(
-                    format!("名前を変えました: {}", to.display()),
+                    format!("ファイル名を変更しました: {}", to.display()),
                     to,
                 ));
             }
             Err(error) => {
-                self.notice = Some(Notice::plain(format!("名前を変えられません: {error}")));
+                self.notice = Some(Notice::plain(format!(
+                    "ファイル名を変更できません: {error}"
+                )));
             }
         }
     }
@@ -173,7 +175,11 @@ impl App {
         };
         let text = super::super::normalize_newlines(&text);
         let editing_left = !self.settings.aid.clipboard_compare_left;
-        self.open_text_diff(text, "クリップボード（読むだけ）".to_owned(), editing_left)
+        self.open_text_diff(
+            text,
+            "クリップボード（読み取り専用）".to_owned(),
+            editing_left,
+        )
     }
 }
 

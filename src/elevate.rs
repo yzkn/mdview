@@ -96,14 +96,14 @@ mod imp {
             // SAFETY: 直前の失敗の理由を引くだけ
             let error = unsafe { GetLastError() };
             return Err(if error == ERROR_CANCELLED {
-                "管理者の権限を断りました".to_owned()
+                "管理者の権限が拒否されました".to_owned()
             } else {
-                format!("管理者の権限で起こせません（{error}）")
+                format!("管理者の権限で起動できません（{error}）")
             });
         }
         let process = info.hProcess;
         if process.is_null() {
-            return Err("管理者の権限で起こせません".to_owned());
+            return Err("管理者の権限で起動できません".to_owned());
         }
         let mut code = 1u32;
         // SAFETY: 起こしたプロセスの取っ手を待ち、終わりの番号を引いて閉じる
@@ -138,13 +138,13 @@ mod imp {
             .arg(from)
             .arg(to)
             .output()
-            .map_err(|error| format!("osascript を起こせません: {error}"))?;
+            .map_err(|error| format!("osascript を起動できません: {error}"))?;
         if output.status.success() {
             return Ok(());
         }
         let reason = String::from_utf8_lossy(&output.stderr);
         Err(if reason.contains("-128") {
-            "管理者の権限を断りました".to_owned()
+            "管理者の権限が拒否されました".to_owned()
         } else {
             format!("管理者の権限でも書けませんでした: {}", reason.trim())
         })
@@ -163,12 +163,14 @@ mod imp {
             .arg(to)
             .status()
             .map_err(|error| {
-                format!("pkexec を起こせません（入っていないかもしれません）: {error}")
+                format!(
+                    "pkexec を起動できません（インストールされていない可能性があります）: {error}"
+                )
             })?;
         match status.code() {
             Some(0) => Ok(()),
             // 126: 確認を断った・127: 認証できなかった（pkexec の決まり）
-            Some(126) | Some(127) => Err("管理者の権限を断りました".to_owned()),
+            Some(126) | Some(127) => Err("管理者の権限が拒否されました".to_owned()),
             _ => Err("管理者の権限でも書けませんでした".to_owned()),
         }
     }

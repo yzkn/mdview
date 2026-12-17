@@ -44,7 +44,7 @@ impl App {
             .count();
         if fences % 2 == 1 {
             self.notice = Some(Notice::plain(
-                "コードブロックの中は詰め直しません".to_owned(),
+                "コードブロックの中は再整形しません".to_owned(),
             ));
             return;
         }

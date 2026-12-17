@@ -762,7 +762,10 @@ mod tests {
         app.window_height = 200.0;
         let _ = app.update(Message::OpenMenu(Menu::Edit));
         let (items, height) = app.menu_panel_size(false).unwrap();
-        assert!(height < panel_height(&items), "窓を低くしたのに入りきる");
+        assert!(
+            height < panel_height(&items),
+            "ウィンドウを低くしたのに入りきる"
+        );
         let max = max_scroll(&items, height);
         let _ = app.update(Message::MenuArrowPress {
             sub: false,
@@ -881,6 +884,16 @@ mod tests {
         let _ = app.update(Message::OpenMenu(Menu::File));
         let _ = app.update(Message::DismissContextMenu);
         assert_eq!(app.open_menu, Some(Menu::File));
+        // メニューバーのメニューは、外の押下（`DismissMenu`）で閉じる（v4.1.0 R-16）
+        let _ = app.update(Message::DismissMenu);
+        assert_eq!(app.open_menu, None);
+        // 右クリックのメニューも閉じる
+        let _ = app.update(Message::OpenContextMenu {
+            menu: Menu::PreviewContext,
+            at,
+        });
+        let _ = app.update(Message::DismissMenu);
+        assert_eq!(app.open_menu, None);
     }
 
     /// 編集画面で右クリック: 選んだ範囲の外ならキャレットを動かし、中なら選んだままにする

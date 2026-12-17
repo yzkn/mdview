@@ -275,7 +275,7 @@ impl App {
                 format!("{}「{name}」", seek.label()),
                 items,
                 &format!(
-                    "{}「{name}」が見つかりません（同じ言語のコードブロックを書き方の目安で探しています）",
+                    "{}「{name}」が見つかりません（同じ言語のコードブロックを、記法を目安にして検索しています）",
                     seek.label()
                 ),
             );
@@ -293,7 +293,7 @@ impl App {
     fn markdown_definition(&mut self, line: usize, content: &str, caret: usize) -> Task<Message> {
         let Some(link) = navigate::link_at(content, caret) else {
             let message = if navigate::definition_in(content).is_some() {
-                "ここが定義です（使っている箇所は「参照を探す」で一覧にできます）"
+                "ここが定義です（使っている箇所は「参照を検索」で一覧にできます）"
             } else {
                 "キャレットの位置にリンク・参照・脚注がありません"
             };

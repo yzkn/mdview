@@ -79,7 +79,7 @@ impl App {
         });
         Task::perform(receiver, |result| {
             Message::UrlFetched(std::sync::Arc::new(
-                result.unwrap_or_else(|_| Err("取る途中で止まりました".to_owned())),
+                result.unwrap_or_else(|_| Err("取得の途中で停止しました".to_owned())),
             ))
         })
     }
@@ -146,7 +146,7 @@ impl App {
                 input,
                 button(
                     text(if dialog.busy {
-                        "取っています…"
+                        "取得しています…"
                     } else {
                         "開く"
                     })
@@ -180,7 +180,7 @@ impl App {
             page = page.push(list);
         }
         page = page.push(
-            text("開いた文書は読み取り専用です。直して残すときは、読み取り専用を外して「名前を付けて保存」してください。")
+            text("開いた文書は読み取り専用です。編集して保存するときは、読み取り専用を解除して「名前を付けて保存」してください。")
                 .size(11),
         );
         container(page.padding(16).width(Length::Fixed(620.0)))

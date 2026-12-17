@@ -194,12 +194,12 @@ pub fn fetch(url: &str, limit: u64) -> Result<(Vec<u8>, String), String> {
 /// 失敗の理由を、利用者に分かる言葉にする
 fn describe(error: &ureq::Error) -> String {
     match error {
-        ureq::Error::StatusCode(code) => format!("相手が断りました（HTTP {code}）"),
+        ureq::Error::StatusCode(code) => format!("サーバーが拒否しました（HTTP {code}）"),
         ureq::Error::Timeout(_) => "時間内に返事がありません".to_owned(),
         ureq::Error::HostNotFound => {
-            "相手の名前が見つかりません（URL か、ネットへのつながりを確かめてください）".to_owned()
+            "ホスト名が見つかりません（URL か、ネットワークへの接続を確認してください）".to_owned()
         }
-        other => format!("読めません: {other}"),
+        other => format!("読み込めません: {other}"),
     }
 }
 

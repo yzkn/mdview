@@ -158,7 +158,7 @@ pub struct ParseError(pub String);
 
 impl std::fmt::Display for ParseError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "パッチとして読めません: {}", self.0)
+        write!(f, "パッチとして解釈できません: {}", self.0)
     }
 }
 
@@ -194,7 +194,7 @@ pub fn parse(text: &str) -> Result<Vec<FilePatch>, ParseError> {
         ));
     };
     if files.iter().all(|file| file.hunks.is_empty()) {
-        return Err(ParseError("当てる部分がありません".to_owned()));
+        return Err(ParseError("適用する部分がありません".to_owned()));
     }
     Ok(files)
 }
@@ -248,7 +248,7 @@ fn parse_unified(lines: &[&str]) -> Result<Vec<FilePatch>, ParseError> {
                 parts.next().and_then(unified_range),
                 parts.next().and_then(unified_range),
             ) else {
-                return Err(ParseError(format!("見出しが読めません: {line}")));
+                return Err(ParseError(format!("見出しを解釈できません: {line}")));
             };
             if files.is_empty() {
                 files.push(FilePatch {
@@ -301,7 +301,7 @@ fn parse_unified(lines: &[&str]) -> Result<Vec<FilePatch>, ParseError> {
                         new_left = new_left.saturating_sub(1);
                         last = Last::After;
                     }
-                    _ => return Err(ParseError(format!("行が読めません: {body}"))),
+                    _ => return Err(ParseError(format!("行を解釈できません: {body}"))),
                 }
                 i += 1;
             }
@@ -358,12 +358,12 @@ fn parse_context(lines: &[&str]) -> Result<Vec<FilePatch>, ParseError> {
                 .and_then(|l| l.strip_suffix(" ****"))
             else {
                 return Err(ParseError(format!(
-                    "見出しが読めません: {:?}",
+                    "見出しを解釈できません: {:?}",
                     lines.get(i)
                 )));
             };
             let (old_start, _) = context_range_of(old_header)
-                .ok_or_else(|| ParseError(format!("範囲が読めません: {old_header}")))?;
+                .ok_or_else(|| ParseError(format!("範囲を解釈できません: {old_header}")))?;
             let header = lines[i].to_owned();
             i += 1;
             // 元の側の行（新しい側の見出しまで）
@@ -455,7 +455,7 @@ fn take_context_line(line: &str, out: &mut Vec<(char, String)>) -> Result<(), Pa
             out.push((mark, format!("{text}\n")));
             Ok(())
         }
-        _ => Err(ParseError(format!("行が読めません: {line}"))),
+        _ => Err(ParseError(format!("行を解釈できません: {line}"))),
     }
 }
 

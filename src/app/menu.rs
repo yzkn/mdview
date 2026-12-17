@@ -155,21 +155,21 @@ impl Submenu {
         match self {
             Submenu::ReopenAs => "文字コードを指定して開き直す",
             Submenu::SaveWithEncoding => "文字コードを指定して保存",
-            Submenu::Transform => "選んだ範囲を変換",
+            Submenu::Transform => "選択範囲を変換",
             Submenu::Insert => "日付・時刻を挿入",
             Submenu::Recent => "最近使ったファイル",
             Submenu::TabWidth => "タブ幅",
             Submenu::LineEnding => "改行コードを指定して保存",
             Submenu::Format => "書式",
             Submenu::Table => "表",
-            Submenu::Structure => "リスト・見出しの組み替え",
+            Submenu::Structure => "リスト・見出しの構成",
             Submenu::Open => "開く",
-            Submenu::Compare => "比べる",
+            Submenu::Compare => "比較",
             Submenu::Export => "エクスポート",
             Submenu::Caret => "キャレット・選択",
             Submenu::Lines => "行",
             Submenu::Headings => "目次と見出し",
-            Submenu::Tidy => "整える",
+            Submenu::Tidy => "整形",
             Submenu::PasteAs => "貼り付け・コピーの形式",
             Submenu::Comment => "コメント",
             Submenu::FileOps => "ファイルの操作",
@@ -208,16 +208,16 @@ const GROUPS: [(Menu, Submenu, &str, &[&str]); 17] = [
     (
         Menu::File,
         Submenu::Compare,
-        "ファイルを比べる…",
+        "ファイルを比較…",
         &[
-            "ファイルを比べる…",
-            "アプリ内で選んで比べる…",
-            "保存してある元と比べる",
+            "ファイルを比較…",
+            "アプリ内で選んで比較…",
+            "保存済みの内容と比較",
             "ローカル履歴…",
-            "クリップボードと比べる",
-            "フォルダーを比べる…",
-            "3 つのファイルをマージする…",
-            "パッチを当てる…",
+            "クリップボードと比較",
+            "フォルダーを比較…",
+            "3 つのファイルをマージ…",
+            "パッチを適用…",
         ],
     ),
     (
@@ -228,21 +228,21 @@ const GROUPS: [(Menu, Submenu, &str, &[&str]); 17] = [
             "PDF に出力…",
             "HTML に出力…",
             "PPTX に出力（スライド）…",
-            "スライドを書き出す…",
+            "スライドをエクスポート…",
         ],
     ),
     (
         Menu::Edit,
         Submenu::Caret,
-        "キャレットを上に足す",
+        "キャレットを上に追加",
         &[
-            "キャレットを上に足す",
-            "キャレットを下に足す",
-            "同じ語を選ぶ（次の 1 つ）",
-            "同じ語を選ぶ（全部）",
-            "選択範囲を広げる",
-            "選択範囲を狭める",
-            "選んだ範囲を行ごとのキャレットに",
+            "キャレットを上に追加",
+            "キャレットを下に追加",
+            "次の同じ単語を選択",
+            "同じ単語をすべて選択",
+            "選択範囲を拡大",
+            "選択範囲を縮小",
+            "選択範囲の各行にキャレットを配置",
             "上書きモード",
         ],
     ),
@@ -254,38 +254,38 @@ const GROUPS: [(Menu, Submenu, &str, &[&str]); 17] = [
             "行の複製",
             "行の削除",
             "行の連結",
-            "行を上へ",
-            "行を下へ",
-            "行末の空白を消す",
-            "段落を詰め直す",
-            "字下げ",
-            "字下げを戻す",
+            "行を上へ移動",
+            "行を下へ移動",
+            "行末の空白を削除",
+            "段落を再整形",
+            "インデント",
+            "インデントを解除",
         ],
     ),
     (
         Menu::Edit,
         Submenu::Headings,
-        "目次を入れる",
+        "目次を挿入",
         &[
-            "目次を入れる",
-            "目次を作り直す",
-            "見出しに番号を振る",
-            "見出しの番号を外す",
+            "目次を挿入",
+            "目次を更新",
+            "見出しに番号を付ける",
+            "見出しの番号を削除",
         ],
     ),
     (
         Menu::Edit,
         Submenu::Tidy,
-        "検査の直しをまとめて当てる",
-        &["検査の直しをまとめて当てる", "Markdown を整える"],
+        "検査の修正をまとめて適用",
+        &["検査の修正をまとめて適用", "Markdown を整形"],
     ),
     // --- v3.5.1: 直下の項目を減らす
     (
         Menu::File,
         Submenu::FileOps,
-        "ファイルの名前を変える…",
+        "ファイル名を変更…",
         &[
-            "ファイルの名前を変える…",
+            "ファイル名を変更…",
             "コピーを保存…",
             "ファイルのパスをコピー",
             "保存先のフォルダーを開く",
@@ -298,14 +298,14 @@ const GROUPS: [(Menu, Submenu, &str, &[&str]); 17] = [
         &[
             "書式なしで貼り付け",
             "クリップボードの履歴から貼り付け",
-            "HTML として写す",
+            "HTML としてコピー",
         ],
     ),
     (
         Menu::Edit,
         Submenu::Comment,
-        "行コメントの切替",
-        &["行コメントの切替", "ブロックコメントの切替"],
+        "行コメントの切り替え",
+        &["行コメントの切り替え", "ブロックコメントの切り替え"],
     ),
     (
         Menu::View,
@@ -325,8 +325,8 @@ const GROUPS: [(Menu, Submenu, &str, &[&str]); 17] = [
         "常に最前面に表示",
         &[
             "常に最前面に表示",
-            "集中",
-            "発表（スライド）",
+            "集中モード",
+            "スライドショー",
             "読み取り専用",
         ],
     ),
@@ -339,7 +339,7 @@ const GROUPS: [(Menu, Submenu, &str, &[&str]); 17] = [
             "型定義へ移動",
             "宣言へ移動",
             "実装へ移動",
-            "参照を探す",
+            "参照を検索",
         ],
     ),
     (
@@ -358,23 +358,23 @@ const GROUPS: [(Menu, Submenu, &str, &[&str]); 17] = [
     (
         Menu::Go,
         Submenu::Bookmarks,
-        "ブックマークを付ける・外す",
+        "ブックマークの切り替え",
         &[
-            "ブックマークを付ける・外す",
+            "ブックマークの切り替え",
             "次のブックマーク",
             "前のブックマーク",
-            "ブックマークをすべて外す",
+            "ブックマークをすべて削除",
         ],
     ),
     (
         Menu::Go,
         Submenu::Folding,
-        "この見出しを畳む",
+        "この見出しを折りたたむ",
         &[
-            "この見出しを畳む",
-            "この見出しを開く",
-            "すべて畳む",
-            "すべて開く",
+            "この見出しを折りたたむ",
+            "この見出しを展開",
+            "すべて折りたたむ",
+            "すべて展開",
         ],
     ),
 ];
@@ -423,7 +423,7 @@ const CONTEXT: [(Menu, &[Menu], &[&str]); 2] = [
         Menu::EditorContext,
         &[Menu::Edit, Menu::Search, Menu::Go, Menu::View],
         &[
-            "取り消し",
+            "元に戻す",
             "やり直し",
             "|",
             "切り取り",
@@ -432,12 +432,12 @@ const CONTEXT: [(Menu, &[Menu], &[&str]); 2] = [
             "すべて選択",
             "|",
             "検索・置換…",
-            "選んだ文字に印を付ける（目 grep）",
-            "選択範囲を AI パネルで聞く",
+            "選択した文字列を強調表示（目 grep）",
+            "選択範囲を AI パネルで質問",
             "|",
             "書式",
             "表",
-            "選んだ範囲を変換",
+            "選択範囲を変換",
             "|",
             "リンクを開く",
         ],
@@ -479,7 +479,7 @@ const ARRANGE: [(Menu, &[&str]); 5] = [
             "文字コード・改行コード…",
             "ファイルの操作",
             "|",
-            "比べる",
+            "比較",
             "エクスポート",
             "|",
             "設定…",
@@ -490,7 +490,7 @@ const ARRANGE: [(Menu, &[&str]); 5] = [
     (
         Menu::Edit,
         &[
-            "取り消し",
+            "元に戻す",
             "やり直し",
             "|",
             "切り取り",
@@ -502,20 +502,20 @@ const ARRANGE: [(Menu, &[&str]); 5] = [
             "キャレット・選択",
             "|",
             "書式",
-            "リスト・見出しの組み替え",
+            "リスト・見出しの構成",
             "表",
             "目次と見出し",
             "コメント",
             "|",
             "行",
-            "選んだ範囲を変換",
-            "整える",
+            "選択範囲を変換",
+            "整形",
             "|",
-            "スニペットを入れる…",
+            "スニペットを挿入…",
             "単語の補完",
             "日付・時刻を挿入",
             "|",
-            "マクロの記録を始める・終える",
+            "マクロの記録の開始・終了",
             "マクロを再生",
             "保存したマクロを削除",
         ],
@@ -530,11 +530,11 @@ const ARRANGE: [(Menu, &[&str]); 5] = [
             "置換（1 件）",
             "すべて置換",
             "|",
-            "選んだ範囲の中で探す（切り替え）",
-            "検索を単語単位にする（切り替え）",
+            "選択範囲内を検索（切り替え）",
+            "単語単位で検索（切り替え）",
             "|",
-            "一致の一覧（検索バー）",
-            "選んだ文字に印を付ける（目 grep）",
+            "一致箇所の一覧（検索バー）",
+            "選択した文字列を強調表示（目 grep）",
         ],
     ),
     (
@@ -546,18 +546,18 @@ const ARRANGE: [(Menu, &[&str]); 5] = [
             "|",
             "目次",
             "スクロール同期",
-            "編集画面を上下に分ける",
+            "編集画面を上下に分割",
             "空白・タブ・改行を表示",
             "|",
             // AI パネル（v4.0.0）
             "AI パネル",
-            "選択範囲を AI パネルで聞く",
+            "選択範囲を AI パネルで質問",
             "|",
             "表示倍率",
             "ウィンドウ",
             "|",
             "文書の統計",
-            "Markdown の検査の一覧",
+            "Markdown の検査結果",
         ],
     ),
     (
@@ -983,20 +983,20 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
             .access('I'),
             // **2 つの文書を比べる**（v2.3.0 R-02）
             Item::action(
-                "ファイルを比べる…",
+                "ファイルを比較…",
                 c(Command::CompareFiles),
                 Message::Diff(crate::app::diff::DiffMessage::OpenFiles { in_app: false }),
             )
             .enabled(!context.busy)
             .access('C'),
             Item::action(
-                "アプリ内で選んで比べる…",
+                "アプリ内で選んで比較…",
                 c(Command::CompareFilesInApp),
                 Message::Diff(crate::app::diff::DiffMessage::OpenFiles { in_app: true }),
             )
             .enabled(!context.busy),
             Item::action(
-                "保存してある元と比べる",
+                "保存済みの内容と比較",
                 c(Command::CompareSaved),
                 Message::Diff(crate::app::diff::DiffMessage::OpenSaved),
             )
@@ -1009,20 +1009,20 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
             aid_item(&context, AidCommand::CompareClipboard).enabled(!context.busy),
             // フォルダーの比較・3 つのファイルのマージ（v2.6.0 R-04）
             Item::action(
-                "フォルダーを比べる…",
+                "フォルダーを比較…",
                 c(Command::CompareFolders),
                 Message::Folder(crate::app::FolderMessage::Open),
             )
             .enabled(!context.busy),
             Item::action(
-                "3 つのファイルをマージする…",
+                "3 つのファイルをマージ…",
                 c(Command::MergeFiles),
                 Message::Merge(crate::app::MergeMessage::Open),
             )
             .enabled(!context.busy),
             // **パッチを編集中の文書に当てる**（v2.3.0 R-04）
             Item::action(
-                "パッチを当てる…",
+                "パッチを適用…",
                 c(Command::ApplyPatch),
                 Message::Diff(crate::app::diff::DiffMessage::OpenPatch),
             )
@@ -1099,7 +1099,7 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
             )
             .enabled(!context.busy && context.slides),
             Item::action(
-                "スライドを書き出す…",
+                "スライドをエクスポート…",
                 c(Command::ExportSlides),
                 Message::File(FileCommand::ExportSlides),
             )
@@ -1113,7 +1113,7 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
 
         Menu::Edit => {
             let mut items = vec![
-                Item::action("取り消し", c(Command::Undo), Message::Undo)
+                Item::action("元に戻す", c(Command::Undo), Message::Undo)
                     .enabled(context.can_undo)
                     .access('U'),
                 Item::action("やり直し", c(Command::Redo), Message::Redo)
@@ -1139,22 +1139,22 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
                 Item::action("すべて選択", c(Command::SelectAll), Message::SelectAll).access('A'),
                 // マルチカーソル（v3 R-11）
                 Item::action(
-                    "キャレットを上に足す",
+                    "キャレットを上に追加",
                     c(Command::AddCaretAbove),
                     Message::AddCaret(false),
                 ),
                 Item::action(
-                    "キャレットを下に足す",
+                    "キャレットを下に追加",
                     c(Command::AddCaretBelow),
                     Message::AddCaret(true),
                 ),
                 Item::action(
-                    "同じ語を選ぶ（次の 1 つ）",
+                    "次の同じ単語を選択",
                     c(Command::SelectNextOccurrence),
                     Message::SelectOccurrence(false),
                 ),
                 Item::action(
-                    "同じ語を選ぶ（全部）",
+                    "同じ単語をすべて選択",
                     c(Command::SelectAllOccurrences),
                     Message::SelectOccurrence(true),
                 ),
@@ -1181,22 +1181,22 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
                 aid_item(&context, AidCommand::TrimTrailing),
                 // 段落を詰め直す（v3.5.0 R-13）
                 aid_item(&context, AidCommand::Reflow),
-                Item::action("字下げ", "Tab", Message::Indent(true))
+                Item::action("インデント", "Tab", Message::Indent(true))
                     .enabled(context.has_selection)
                     .access('I'),
-                Item::action("字下げを戻す", "Shift + Tab", Message::Indent(false))
+                Item::action("インデントを解除", "Shift + Tab", Message::Indent(false))
                     .enabled(context.has_selection)
                     .access('O'),
                 Item::Separator,
                 // コメント（R-06）。**コードの中ならその言語の書き方**
                 Item::action(
-                    "行コメントの切替",
+                    "行コメントの切り替え",
                     c(Command::LineComment),
                     Message::ToggleComment { block: false },
                 )
                 .access('M'),
                 Item::action(
-                    "ブロックコメントの切替",
+                    "ブロックコメントの切り替え",
                     c(Command::BlockComment),
                     Message::ToggleComment { block: true },
                 )
@@ -1247,7 +1247,7 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
                 Item::Separator,
                 // **スニペットを一覧から入れる**（v2.3.0 R-08）
                 Item::action(
-                    "スニペットを入れる…",
+                    "スニペットを挿入…",
                     c(Command::InsertSnippet),
                     Message::OpenSnippetPicker,
                 ),
@@ -1256,29 +1256,29 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
                 // **目次と見出しの番号**（v2.3.0 R-10）
                 Item::Separator,
                 Item::action(
-                    "目次を入れる",
+                    "目次を挿入",
                     c(Command::InsertToc),
                     Message::Toc(crate::app::TocCommand::Insert),
                 ),
                 Item::action(
-                    "目次を作り直す",
+                    "目次を更新",
                     c(Command::UpdateToc),
                     Message::Toc(crate::app::TocCommand::Update),
                 ),
                 Item::action(
-                    "見出しに番号を振る",
+                    "見出しに番号を付ける",
                     c(Command::NumberHeadings),
                     Message::Toc(crate::app::TocCommand::Number),
                 ),
                 Item::action(
-                    "見出しの番号を外す",
+                    "見出しの番号を削除",
                     c(Command::UnnumberHeadings),
                     Message::Toc(crate::app::TocCommand::Unnumber),
                 ),
                 Item::Separator,
                 // 検査の直しとフォーマッター（v2.5.0 R-03）。**メニューから当てない設定なら押せない**
                 Item::action(
-                    "検査の直しをまとめて当てる",
+                    "検査の修正をまとめて適用",
                     c(Command::LintFixAll),
                     Message::Tidy(
                         crate::render::TidyTool::Lint,
@@ -1287,7 +1287,7 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
                 )
                 .enabled(context.tidy_menu.0),
                 Item::action(
-                    "Markdown を整える",
+                    "Markdown を整形",
                     c(Command::FormatDocument),
                     Message::Tidy(
                         crate::render::TidyTool::Format,
@@ -1358,7 +1358,7 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
             Item::Separator,
             // **選んだ文字を目 grep に足す**（v2.3.0 R-05 C-3）
             Item::action(
-                "選んだ文字に印を付ける（目 grep）",
+                "選択した文字列を強調表示（目 grep）",
                 c(Command::EyeMarkSelection),
                 Message::EyeMarkSelection,
             )
@@ -1375,7 +1375,7 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
             .access('C'),
             // **Markdown の検査の一覧**（v2.3.0 R-11）
             Item::action(
-                "Markdown の検査の一覧",
+                "Markdown の検査結果",
                 c(Command::LintPanel),
                 Message::Lint(crate::app::LintMessage::TogglePanel),
             ),
@@ -1444,7 +1444,7 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
             .checked(context.ai_panel)
             .access('A'),
             Item::action(
-                "選択範囲を AI パネルで聞く",
+                "選択範囲を AI パネルで質問",
                 c(Command::AskAi),
                 Message::Ai(super::ai::AiMessage::AskSelection),
             )
@@ -1477,12 +1477,16 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
             .checked(context.on_top)
             .access('F'),
             // **全画面にして本文だけにする**（v2.3.0 R-13）。Esc でも出られる
-            Item::action("集中", c(Command::FocusMode), Message::ToggleFocusMode)
-                .checked(context.focus_mode)
-                .access('U'),
+            Item::action(
+                "集中モード",
+                c(Command::FocusMode),
+                Message::ToggleFocusMode,
+            )
+            .checked(context.focus_mode)
+            .access('U'),
             // **Marp の文書を 1 枚ずつ全画面で見せる**（v2.4.0 R-07 7c）。Esc で終わる
             Item::action(
-                "発表（スライド）",
+                "スライドショー",
                 c(Command::Present),
                 Message::TogglePresentation,
             )
@@ -1524,7 +1528,7 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
             )
             .access('I'),
             Item::action(
-                "参照を探す",
+                "参照を検索",
                 c(Command::References),
                 Message::Seek(crate::app::Seek::References),
             )
@@ -1585,12 +1589,12 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
             )
             .access('E'),
             Item::Separator,
-            Item::action("この見出しを畳む", c(Command::Fold), Message::Fold).access('F'),
-            Item::action("この見出しを開く", c(Command::Unfold), Message::Unfold)
+            Item::action("この見出しを折りたたむ", c(Command::Fold), Message::Fold).access('F'),
+            Item::action("この見出しを展開", c(Command::Unfold), Message::Unfold)
                 .enabled(context.has_folds)
                 .access('O'),
-            Item::action("すべて畳む", c(Command::FoldAll), Message::FoldAll).access('A'),
-            Item::action("すべて開く", c(Command::UnfoldAll), Message::UnfoldAll)
+            Item::action("すべて折りたたむ", c(Command::FoldAll), Message::FoldAll).access('A'),
+            Item::action("すべて展開", c(Command::UnfoldAll), Message::UnfoldAll)
                 .enabled(context.has_folds)
                 .access('U'),
         ],
@@ -1607,7 +1611,7 @@ fn flat_items(menu: Menu, context: Context<'_>) -> Vec<Item> {
         Menu::Help => vec![
             // 打鍵の一覧（v3 R-16）
             Item::action(
-                "打鍵の一覧",
+                "ショートカットキーの一覧",
                 context.accel(Command::KeyList),
                 Message::ToggleKeyList,
             )
@@ -1751,7 +1755,7 @@ pub(super) fn submenu_items(which: Submenu, context: Context<'_>) -> Vec<Item> {
                 })
                 .collect();
             // **消す口を末尾に置く**（R-12）
-            items.push(Item::action("一覧を消す", "", Message::ClearRecent).indented());
+            items.push(Item::action("一覧をクリア", "", Message::ClearRecent).indented());
             items
         }
         Submenu::Format => {
@@ -1812,13 +1816,13 @@ pub(super) fn submenu_items(which: Submenu, context: Context<'_>) -> Vec<Item> {
             )
             .indented(),
             Item::action(
-                "表に行を足す",
+                "表に行を追加",
                 context.accel(Command::TableAddRow),
                 Message::TableAddRow,
             )
             .indented(),
             Item::action(
-                "表に列を足す",
+                "表に列を追加",
                 context.accel(Command::TableAddColumn),
                 Message::TableAddColumn,
             )
@@ -2202,7 +2206,7 @@ mod tests {
                 "{fold} が無い: {view:?}"
             );
         }
-        for moved in ["編集", "拡大", "集中", "常に最前面に表示"] {
+        for moved in ["編集", "拡大", "集中モード", "常に最前面に表示"] {
             assert!(
                 !view.iter().any(|name| name == moved),
                 "{moved} が直下に残る"
@@ -2217,16 +2221,18 @@ mod tests {
             |item| matches!(item, Item::Action { label, .. } if label.starts_with("等倍に戻す"))
         ));
         // 「集中モード」の「モード」は削った
-        assert!(labels(Menu::View, context()).iter().any(|l| l == "集中"));
+        assert!(labels(Menu::View, context())
+            .iter()
+            .any(|l| l == "集中モード"));
         // 検索は編集から分けた
         let edit = labels(Menu::Edit, context());
         assert!(!edit.iter().any(|l| l == "検索・置換…"));
         let search = labels(Menu::Search, context());
         for wanted in [
             "検索・置換…",
-            "選んだ範囲の中で探す（切り替え）",
-            "一致の一覧（検索バー）",
-            "選んだ文字に印を付ける（目 grep）",
+            "選択範囲内を検索（切り替え）",
+            "一致箇所の一覧（検索バー）",
+            "選択した文字列を強調表示（目 grep）",
         ] {
             assert!(search.iter().any(|l| l == wanted), "検索に {wanted} が無い");
         }
@@ -2423,11 +2429,11 @@ mod tests {
             "型定義へ移動",
             "宣言へ移動",
             "実装へ移動",
-            "参照を探す",
+            "参照を検索",
             "閉じ括弧へ移動",
             "前の見出しへ",
             "リンク切れを検査",
-            "すべて畳む",
+            "すべて折りたたむ",
         ] {
             assert!(labels.iter().any(|l| l == wanted), "{wanted} が無い");
         }
@@ -2554,7 +2560,7 @@ mod tests {
             can_redo: false,
             ..context()
         };
-        assert!(!is_enabled(&find(Menu::Edit, empty, "取り消し")));
+        assert!(!is_enabled(&find(Menu::Edit, empty, "元に戻す")));
         assert!(!is_enabled(&find(Menu::Edit, empty, "やり直し")));
         // 検索はいつでも押せる
         assert!(is_enabled(&find(Menu::Search, empty, "検索・置換…")));
@@ -2584,7 +2590,7 @@ mod tests {
     /// 戻せるときは押せる。
     #[test]
     fn undo_is_enabled_when_there_is_something_to_undo() {
-        assert!(is_enabled(&find(Menu::Edit, context(), "取り消し")));
+        assert!(is_enabled(&find(Menu::Edit, context(), "元に戻す")));
     }
 
     /// **すでに BOM が付いていたら押せない。**

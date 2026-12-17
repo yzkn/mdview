@@ -69,14 +69,13 @@ impl App {
         }
         if !self.settings.aid.clipboard_history {
             self.notice = Some(Notice::plain(
-                "クリップボードの履歴は切ってあります（設定の「編集補助」で入れられます）"
-                    .to_owned(),
+                "クリップボードの履歴はオフです（設定の「編集補助」でオンにできます）".to_owned(),
             ));
             return;
         }
         if self.aids.clips.is_empty() {
             self.notice = Some(Notice::plain(
-                "この窓ではまだ切り取り・コピーしていません".to_owned(),
+                "このウィンドウではまだ切り取り・コピーしていません".to_owned(),
             ));
             return;
         }

@@ -171,7 +171,7 @@ impl App {
             .align_y(iced::Alignment::Center);
             if d.fix.is_some() {
                 line = line.push(
-                    button(text("直す").size(11))
+                    button(text("修正").size(11))
                         .padding([2, 8])
                         .on_press(Message::Lint(LintMessage::Fix(index))),
                 );
@@ -182,7 +182,7 @@ impl App {
             "Markdown の検査　指摘はありません".to_owned()
         } else {
             format!(
-                "Markdown の検査　{} 件（直せるもの {} 件）",
+                "Markdown の検査　{} 件（修正できるもの {} 件）",
                 results.len(),
                 fixable
             )
@@ -191,7 +191,7 @@ impl App {
             column![
                 row![
                     text(title).size(12).width(Length::Fill),
-                    button(text("まとめて直す").size(12))
+                    button(text("まとめて修正").size(12))
                         .padding([4, 10])
                         .on_press_maybe(
                             (fixable > 0).then_some(Message::Lint(LintMessage::FixAll))

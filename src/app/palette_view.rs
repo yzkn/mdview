@@ -187,15 +187,15 @@ impl App {
                 fluent::pick_list(names, screen.palette.clone(), |name| message(
                     PaletteChange::Edit(Some(name))
                 ))
-                .placeholder("直す配色を選ぶ")
+                .placeholder("編集する配色を選択")
                 .text_size(12),
-                button(text("新しく作る").size(12))
+                button(text("新規作成").size(12))
                     .padding([4, 10])
                     .on_press(message(PaletteChange::New)),
             ]
             .spacing(8)
             .align_y(iced::Alignment::Center),
-            text("元にする配色を選び、変えたい色だけを #RRGGBB で書きます。空にすると元の色に戻ります。")
+            text("元にする配色を選び、変更したい色だけを #RRGGBB で指定します。空にすると元の色に戻ります。")
                 .size(11),
         ]
         .spacing(8);
@@ -224,7 +224,7 @@ impl App {
                         .on_submit(message(PaletteChange::Rename))
                         .size(12)
                         .width(Length::Fixed(220.0)),
-                    button(text("名前を変える").size(12))
+                    button(text("名前を変更").size(12))
                         .padding([4, 10])
                         .on_press(message(PaletteChange::Rename)),
                 ]
@@ -248,15 +248,15 @@ impl App {
                 row![
                     button(
                         text(if in_use {
-                            "使っています"
+                            "使用中"
                         } else {
-                            "この配色を使う"
+                            "この配色を使用"
                         })
                         .size(12)
                     )
                     .padding([4, 10])
                     .on_press_maybe((!in_use).then(|| message(PaletteChange::Use))),
-                    button(text("消す").size(12))
+                    button(text("削除").size(12))
                         .padding([4, 10])
                         .style(button::danger)
                         .on_press(message(PaletteChange::Delete)),

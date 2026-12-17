@@ -201,10 +201,10 @@ impl App {
                 |a| a.key()
             ),
             self.backdrop_item(
-                "動き方",
+                "スクロール",
                 "bg_scroll",
                 fluent::checkbox(s.scroll)
-                    .label("本文と一緒に動かす（切ると窓に固定）")
+                    .label("本文と一緒にスクロールする（オフにするとウィンドウに固定）")
                     .text_size(12)
                     .on_toggle(|on| set("bg_scroll", on.to_string()))
                     .into(),
@@ -228,7 +228,7 @@ impl App {
                 |b| b.key()
             ),
             super::settings_view::note(
-                "暗い配色の画像が空なら、明るい配色の画像を使います。濃さは小さいほど薄く、文字が読みやすくなります。PDF・HTML には入りません。"
+                "暗い配色の画像が空の場合は、明るい配色の画像を使います。濃さは小さいほど薄くなり、文字が読みやすくなります。PDF・HTML には含まれません。"
             ),
         ]
         .spacing(6);
@@ -244,7 +244,7 @@ impl App {
                     .opacity(f32::from(look.opacity) / 100.0)
                     .into();
             page = page.push(super::settings_view::line(
-                "見本",
+                "サンプル",
                 container(sample)
                     .width(Length::Fixed(240.0))
                     .height(Length::Fixed(135.0))
@@ -322,7 +322,7 @@ impl App {
                     .on_input(move |value| set(key, value))
                     .size(12)
                     .width(Length::Fixed(360.0)),
-                button(text("選ぶ…").size(11))
+                button(text("選択…").size(11))
                     .padding([2, 10])
                     .on_press(Message::Setting(SettingChange::BackdropPick(dark))),
             ]

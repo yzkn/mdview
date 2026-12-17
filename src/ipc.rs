@@ -81,32 +81,32 @@ pub async fn request(pid: u32, request: &Value) -> Result<Value, String> {
     #[cfg(windows)]
     let stream = tokio::net::windows::named_pipe::ClientOptions::new()
         .open(endpoint(pid))
-        .map_err(|error| format!("窓（{pid}）につなげません: {error}"))?;
+        .map_err(|error| format!("ウィンドウ（{pid}）に接続できません: {error}"))?;
     #[cfg(not(windows))]
     let stream = tokio::net::UnixStream::connect(endpoint(pid))
         .await
-        .map_err(|error| format!("窓（{pid}）につなげません: {error}"))?;
+        .map_err(|error| format!("ウィンドウ（{pid}）に接続できません: {error}"))?;
 
     let (reader, mut writer) = tokio::io::split(stream);
     writer
         .write_all(line.as_bytes())
         .await
-        .map_err(|error| format!("窓（{pid}）へ送れません: {error}"))?;
+        .map_err(|error| format!("ウィンドウ（{pid}）へ送れません: {error}"))?;
     writer.flush().await.map_err(|error| error.to_string())?;
     let mut reader = BufReader::new(reader);
     let mut answer = String::new();
     reader
         .read_line(&mut answer)
         .await
-        .map_err(|error| format!("窓（{pid}）から受け取れません: {error}"))?;
+        .map_err(|error| format!("ウィンドウ（{pid}）から受信できません: {error}"))?;
     let value: Value = serde_json::from_str(answer.trim())
-        .map_err(|error| format!("窓（{pid}）の答えを読めません: {error}"))?;
+        .map_err(|error| format!("ウィンドウ（{pid}）の応答を解釈できません: {error}"))?;
     if value["ok"] == Value::Bool(true) {
         Ok(value)
     } else {
         Err(value["error"]
             .as_str()
-            .unwrap_or("窓が断りました")
+            .unwrap_or("ウィンドウが拒否しました")
             .to_owned())
     }
 }
@@ -264,11 +264,11 @@ pub fn serve() -> impl iced::futures::Stream<Item = Incoming> {
                         return;
                     }
                     receiver.await.unwrap_or_else(
-                        |_| serde_json::json!({ "ok": false, "error": "窓が答えませんでした" }),
+                        |_| serde_json::json!({ "ok": false, "error": "ウィンドウが答えませんでした" }),
                     )
                 }
                 Err(error) => {
-                    serde_json::json!({ "ok": false, "error": format!("頼みを読めません: {error}") })
+                    serde_json::json!({ "ok": false, "error": format!("要求を解釈できません: {error}") })
                 }
             };
             let _ = writer.write_all(format!("{answer}\n").as_bytes()).await;

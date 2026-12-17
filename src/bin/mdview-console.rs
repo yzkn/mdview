@@ -50,7 +50,7 @@ fn main() -> ExitCode {
             APP_NAME.to_owned()
         }),
         Err(error) => {
-            eprintln!("{APP_NAME}: 自分の置き場が分かりません: {error}");
+            eprintln!("{APP_NAME}: 実行ファイルの場所が分かりません: {error}");
             return ExitCode::from(1);
         }
     };
@@ -73,7 +73,7 @@ fn main() -> ExitCode {
         return match command.status() {
             Ok(status) => ExitCode::from(status.code().unwrap_or(1).clamp(0, 255) as u8),
             Err(error) => {
-                eprintln!("{APP_NAME}: {} を起こせません: {error}", body.display());
+                eprintln!("{APP_NAME}: {} を起動できません: {error}", body.display());
                 ExitCode::from(1)
             }
         };
@@ -87,7 +87,7 @@ fn main() -> ExitCode {
     match command.spawn() {
         Ok(_) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("{APP_NAME}: {} を起こせません: {error}", body.display());
+            eprintln!("{APP_NAME}: {} を起動できません: {error}", body.display());
             ExitCode::from(1)
         }
     }

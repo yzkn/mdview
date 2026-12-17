@@ -225,7 +225,7 @@ impl App {
         });
         self.move_caret_to_byte(after);
         self.notice = Some(super::super::notice::Notice::plain(format!(
-            "{count} 行の行末の空白を消しました"
+            "{count} 行の行末の空白を削除しました"
         )));
     }
 

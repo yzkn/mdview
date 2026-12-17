@@ -141,7 +141,7 @@ fn the_document_is_counted() {
     assert_eq!(app.status_count(), " ・ 3 字");
     run(&mut app, AidCommand::DocumentStats);
     let notice = app.notice.as_ref().map(|notice| notice.text.clone());
-    assert!(notice.is_some_and(|text| text.starts_with("字数 5")));
+    assert!(notice.is_some_and(|text| text.starts_with("文字数 5")));
 }
 
 /// `Tab` は判定した字下げの字を入れる（R-20）

@@ -88,7 +88,7 @@ impl App {
             self.notice = Some(Notice::plain(if self.settings.aid.local_history {
                 "この文書の版はまだありません（保存するたびに残します）".to_owned()
             } else {
-                "ローカル履歴は切ってあります（設定の「ファイル」で入れられます）".to_owned()
+                "ローカル履歴はオフです（設定の「ファイル」でオンにできます）".to_owned()
             }));
             return;
         }
@@ -97,7 +97,7 @@ impl App {
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
         self.aids.list = Some(AidList {
-            title: format!("{name} のローカル履歴（選ぶと編集中の文書と比べます）"),
+            title: format!("{name} のローカル履歴（選択すると編集中の文書と比較します）"),
             items: versions
                 .iter()
                 .map(|version| {
@@ -122,11 +122,11 @@ impl App {
         match std::fs::read(path) {
             Ok(bytes) => {
                 let text = String::from_utf8_lossy(&bytes).into_owned();
-                self.open_text_diff(text, format!("{label} の版（読むだけ）"), false)
+                self.open_text_diff(text, format!("{label} の版（読み取り専用）"), false)
             }
             Err(error) => {
                 self.notice = Some(Notice::plain(format!(
-                    "版を読めません: {}: {error}",
+                    "版を読み込めません: {}: {error}",
                     path.display()
                 )));
                 Task::none()

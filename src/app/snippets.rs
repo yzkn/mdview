@@ -246,7 +246,7 @@ impl App {
         container(
             column![
                 row![
-                    text("スニペットを入れる").size(12),
+                    text("スニペットを挿入").size(12),
                     fluent::text_input("名前か略語で絞り込む", query)
                         .id(picker_id())
                         .on_input(Message::SnippetPickerInput)
@@ -347,13 +347,13 @@ impl App {
         .spacing(2);
         let mut out = column![
             text("スニペット").size(15),
-            text("略語を打って Tab で広げるか、編集メニューの「スニペットを入れる…」（Ctrl+Shift+J）で選んで入れます。").size(11),
+            text("略語を入力して Tab で展開するか、編集メニューの「スニペットを挿入…」（Ctrl+Shift+J）で選んで挿入します。").size(11),
             text("中身の書き方: $1 $2 … が入力位置（Tab で移る）、${1:既定} は既定の文字、$0 で終わり、${date} ${time} ${selection}、\\$ は $ そのもの。").size(11),
             row![
-                button(text("足す").size(12))
+                button(text("追加").size(12))
                     .padding([4, 10])
                     .on_press(message(SnippetChange::Add)),
-                button(text("初めのものに戻す").size(12))
+                button(text("初期状態に戻す").size(12))
                     .padding([4, 10])
                     .style(button::secondary)
                     .on_press_maybe(
@@ -380,7 +380,7 @@ impl App {
                                 .on_input(|v| message(SnippetChange::Prefix(v)))
                                 .size(12)
                                 .width(Length::Fixed(120.0)),
-                            button(text("消す").size(12))
+                            button(text("削除").size(12))
                                 .padding([4, 10])
                                 .style(button::danger)
                                 .on_press(message(SnippetChange::Remove)),

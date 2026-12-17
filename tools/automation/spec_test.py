@@ -131,7 +131,7 @@ SPEC = [
     ("R-10.i", "メニューにある操作はすべて割り当ての画面にある（字下げ・終了・最近使ったファイルは除く）", "auto"),
     # --- R-11 フォント ---
     ("R-11.a", "エディタのフォント名・文字の大きさ・行間", "auto"),
-    ("R-11.b", "プレビューの文字の大きさ", "auto"),
+    ("R-11.b", "プレビューのフォントサイズ", "auto"),
     ("R-11.c", "プレビューのフォントは変えられない", "auto"),
     ("R-11.d", "表示倍率が掛け合わさる", "auto"),
     ("R-11.e", "フォント名が空なら同梱の PlemolJP", "auto"),
@@ -235,6 +235,13 @@ def covers(*ids):
         return function
 
     return wrap
+
+
+def ci_workflow():
+    """CI の定義（ci.yml）の中身。**環境変数 SPEC_TEST_CI_WORKFLOW で場所を差し替えられる**
+    （ソースと CI の定義が別のリポジトリにあるとき。既定はこのリポジトリの .github/workflows/ci.yml）"""
+    path = os.environ.get("SPEC_TEST_CI_WORKFLOW") or os.path.join(ROOT, ".github", "workflows", "ci.yml")
+    return open(path, encoding="utf-8").read()
 
 
 class Skip(Exception):
@@ -610,7 +617,7 @@ def minimap_press_and_drag_are_unit_tested(ctx):
     source = open(os.path.join(ROOT, "src", "render", "editor.rs"), encoding="utf-8").read()
     for name in ["fn pressing_the_groove_jumps_there", "fn dragging_the_frame_moves_by_the_minimap_scale"]:
         assert name in source, f"{name} が無い"
-    workflow = open(os.path.join(ROOT, ".github", "workflows", "ci.yml"), encoding="utf-8").read()
+    workflow = ci_workflow()
     assert "cargo test" in workflow, "CI で単体試験を回していない"
 
 
@@ -931,8 +938,8 @@ def menus_hold_what_the_spec_says(ctx):
     app.key("Alt+G")
     assert app.state()["open_menu"] == "go", "Alt + G で開かない"
     go = labels(app.menu("go"))
-    for wanted in ["指定行へジャンプ…", "対応する括弧へ", "この見出しを畳む", "この見出しを開く",
-                   "すべて畳む", "すべて開く"]:
+    for wanted in ["指定行へジャンプ…", "対応する括弧へ", "この見出しを折りたたむ", "この見出しを展開",
+                   "すべて折りたたむ", "すべて展開"]:
         assert wanted in go, f"移動に {wanted} が無い"
     app.close_menu()
     assert "指定行へジャンプ…" not in menu_labels(app, "edit")
@@ -1423,7 +1430,7 @@ def macos_bundle_has_a_launcher(ctx):
     inner = script.split('cat > "$editor/Contents/Info.plist"')[1].split("PLIST\n")[1]
     assert "CFBundleDocumentTypes" not in inner, "関連付けを本体にも持たせている"
     # CI の macOS ランナーで型検査する
-    workflow = open(os.path.join(ROOT, ".github", "workflows", "ci.yml"), encoding="utf-8").read()
+    workflow = ci_workflow()
     assert "swiftc -typecheck packaging/macos/launcher/main.swift" in workflow
     assert "runner.os == 'macOS'" in workflow
 
@@ -1567,9 +1574,9 @@ def recent_files_across_windows(ctx):
     first.invoke(fold["id"])
     names = labels(first.menu("file"))
     inside = names[names.index("最近使ったファイル") + 1 : names.index("上書き保存")]
-    assert inside[-1] == "一覧を消す", f"末尾に無い: {inside}"
+    assert inside[-1] == "一覧をクリア", f"末尾に無い: {inside}"
     assert len(inside) == 3, inside
-    first.invoke("一覧を消す")
+    first.invoke("一覧をクリア")
     wait(lambda: first.state()["recent"] == [] and second.state()["recent"] == [],
          message="消したものが他の窓で戻った")
     time.sleep(1.5)
@@ -1584,12 +1591,12 @@ def rebinding_a_key(ctx):
     app.key("Ctrl+,")
     app.invoke("settings.page.keys")
     app.invoke("settings.key.bold.change")
-    assert app.element("settings.key.bold")["value"] == "（打鍵を待っています）"
+    assert app.element("settings.key.bold")["value"] == "（キーの入力を待っています）"
     try:
         app.key("A")  # 修飾キーの無い文字は割り当てられない
     except AutomationError:
         pass
-    assert app.element("settings.key.bold")["value"] == "（打鍵を待っています）", "修飾キー無しを受けた"
+    assert app.element("settings.key.bold")["value"] == "（キーの入力を待っています）", "修飾キー無しを受けた"
     app.key("Ctrl+Alt+B")
     assert app.element("settings.key.bold")["value"] == "Ctrl + Alt + B"
     wait(lambda: 'key.bold = "Ctrl+Alt+B"' in ctx.settings_file(config), timeout=3,
@@ -1641,7 +1648,7 @@ def conflicts_and_resets(ctx):
 
 # 割り当ての対象にしないメニューの項目（R-10）。字下げは Tab（エディタが直に扱う）、
 # 終了は Alt + F4（OS の打鍵）、最近使ったファイルは中身が変わる
-NOT_REBINDABLE = {"字下げ", "字下げを戻す", "終了", "一覧を消す"}
+NOT_REBINDABLE = {"インデント", "インデントを解除", "終了", "一覧をクリア"}
 
 
 @covers("R-10.h", "R-10.i")
@@ -1871,10 +1878,10 @@ def tables(ctx):
     assert cells[2].startswith(":") and cells[2].endswith(":"), f"中央寄せが落ちた: {cells}"
     fold = [i for i in app.menu("edit") if i["name"] == "表"][0]
     app.invoke(fold["id"])
-    app.invoke("表に行を足す")
+    app.invoke("表に行を追加")
     assert len(app.text().split("\n")) == 5, "行が足されない"
     app.caret(0, 1)
-    choose(app, "edit", "表に列を足す")
+    choose(app, "edit", "表に列を追加")
     assert app.text().split("\n")[0].count("|") == 5, "列が足されない"
     app.set_setting("table_format", False)
     assert "表" not in [i["name"] for i in app.menu("edit")], "切ってもメニューにある"
@@ -2190,8 +2197,8 @@ def folding_basics(ctx):
     assert app.state()["folded_ranges"] == [], "印で開かない"
     app.editor_click(2, gutter=True)
     assert app.state()["folded_ranges"] == [[3, 4]], "印で畳めない（深い見出しは自分の範囲だけ）"
-    choose(app, "go", "すべて開く")
-    choose(app, "go", "すべて畳む")
+    choose(app, "go", "すべて展開")
+    choose(app, "go", "すべて折りたたむ")
     assert app.state()["folded_ranges"] == [[1, 4], [5, 7]], app.state()["folded_ranges"]
     app.caret(0, 0)
     app.key("Ctrl+Shift+]")
@@ -2202,13 +2209,13 @@ def folding_basics(ctx):
 def folds_open_on_entry_and_are_not_saved(ctx):
     path = ctx.write("fold2.md", FOLD_DOC)
     app = ctx.app(path)
-    choose(app, "go", "すべて畳む")
+    choose(app, "go", "すべて折りたたむ")
     app.key("Ctrl+G")
     app.set_value("goto.input", "4")
     app.invoke("goto.submit")
     assert app.state()["caret"]["line"] == 3
     assert all(not (r[0] <= 3 < r[1]) for r in app.state()["folded_ranges"]), "行へジャンプで開かない"
-    choose(app, "go", "すべて畳む")
+    choose(app, "go", "すべて折りたたむ")
     app.key("Ctrl+F")
     app.set_value("search.query", "c")
     app.wait_until(lambda s: not s["search"]["searching"] and s["search"]["matches"] >= 1)
@@ -2218,7 +2225,7 @@ def folds_open_on_entry_and_are_not_saved(ctx):
     assert all(not (r[0] <= line < r[1]) for r in app.state()["folded_ranges"]), "検索で開かない"
     assert [5, 7] not in app.state()["folded_ranges"], "一致を含む畳みが残る"
     app.key("Escape")
-    choose(app, "go", "すべて畳む")
+    choose(app, "go", "すべて折りたたむ")
     open_doc(app, ctx.write("fold3.md", "# x\ny\n"))
     open_doc(app, path)
     assert app.state()["folded_ranges"] == [], "畳んだ状態が残った"

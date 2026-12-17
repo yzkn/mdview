@@ -163,7 +163,7 @@ impl App {
                     return Task::none();
                 }
                 self.notice = Some(super::notice::Notice::plain(
-                    "比べる 1 つ目（左）のフォルダーを選んでください".to_owned(),
+                    "比較する 1 つ目（左）のフォルダーを選択してください".to_owned(),
                 ));
                 return self
                     .ask(super::picker::Picker::folder())
@@ -176,7 +176,7 @@ impl App {
                     return Task::none();
                 };
                 self.notice = Some(super::notice::Notice::plain(
-                    "比べる 2 つ目（右）のフォルダーを選んでください".to_owned(),
+                    "比較する 2 つ目（右）のフォルダーを選択してください".to_owned(),
                 ));
                 return self
                     .ask(
@@ -463,7 +463,7 @@ impl App {
             && (plan.extra.is_empty() || !confirm)
         {
             self.notice = Some(super::notice::Notice::plain(format!(
-                "{}へ写すものがありません（選んだ行が同じか、写す先にしか無いものだけです）",
+                "{}へコピーするものがありません（選択した行が同じか、コピー先にだけあるものです）",
                 direction.label()
             )));
             return Task::none();
@@ -624,12 +624,12 @@ impl App {
         // 照合の途中の答えは捨てて、比べ直しを頼み直す（行が減ると番号がずれる）
         screen.generation += 1;
         self.folder_recheck(&touched);
-        let mut message = format!("{label}へ {} 件を写しました", done - failures - trashed);
+        let mut message = format!("{label}へ {} 件をコピーしました", done - failures - trashed);
         if trashed > 0 {
-            message.push_str(&format!("。{trashed} 件をごみ箱へ入れました"));
+            message.push_str(&format!("。{trashed} 件をごみ箱へ移動しました"));
         }
         if cancelled {
-            message.push_str("（途中で止めました）");
+            message.push_str("（途中で停止しました）");
         }
         if failures > 0 {
             message.push_str(&format!("。{failures} 件はできませんでした"));
@@ -693,14 +693,14 @@ impl App {
             body = body.push(
                 row![
                     text(format!(
-                        "{}へ写しています… {} / {}",
+                        "{}へコピーしています… {} / {}",
                         copy.direction.label(),
                         copy.done,
                         copy.total
                     ))
                     .size(13)
                     .width(Length::Fill),
-                    button(text("止める").size(12))
+                    button(text("停止").size(12))
                         .padding([4, 12])
                         .on_press_maybe(
                             (!copy.cancelled).then_some(Message::Folder(FolderMessage::CopyCancel))
@@ -737,7 +737,7 @@ impl App {
             let plan = &copy.plan;
             body = body.push(
                 text(format!(
-                    "{}へ写します（写す先: {}）。作る {}・上書き {}",
+                    "{}へコピーします（コピー先: {}）。作成 {}・上書き {}",
                     copy.direction.label(),
                     to_root.display(),
                     plan.create.len(),
@@ -749,7 +749,7 @@ impl App {
                 body = body.push(
                     fluent::checkbox(copy.delete_extra)
                         .label(format!(
-                            "写す先にしか無い {} 件を消す（OS のごみ箱へ）",
+                            "コピー先にだけある {} 件を削除（OS のごみ箱へ）",
                             plan.extra.len()
                         ))
                         .text_size(12)
@@ -760,13 +760,13 @@ impl App {
             let lines = plan
                 .create
                 .iter()
-                .map(|index| ("作る", index))
+                .map(|index| ("作成", index))
                 .chain(plan.overwrite.iter().map(|index| ("上書き", index)))
                 .chain(
                     plan.extra
                         .iter()
                         .filter(|_| copy.delete_extra)
-                        .map(|index| ("消す", index)),
+                        .map(|index| ("削除", index)),
                 );
             for (kind, index) in lines.take(500) {
                 list = list.push(text(format!("{kind}　{}", name(index))).size(11));
@@ -774,10 +774,10 @@ impl App {
             body = body.push(fluent::scrollable(list).height(Length::Fixed(140.0)));
             body = body.push(
                 row![
-                    button(text("写す").size(12))
+                    button(text("コピー").size(12))
                         .padding([4, 14])
                         .on_press(Message::Folder(FolderMessage::CopyStart)),
-                    button(text("やめる").size(12))
+                    button(text("キャンセル").size(12))
                         .padding([4, 12])
                         .on_press(Message::Folder(FolderMessage::CopyCancel)),
                 ]
@@ -796,12 +796,12 @@ impl App {
         let [same, different, left_only, right_only] = screen.counts();
         let pending = screen.pending();
         let summary = if screen.listing {
-            "一覧を作っています…".to_owned()
+            "一覧を作成しています…".to_owned()
         } else if let Some(error) = &screen.error {
             error.clone()
         } else {
             let mut out = format!(
-                "ファイル {}：同じ {same}・違う {different}・左だけ {left_only}・右だけ {right_only}",
+                "ファイル {}：同じ {same}・相違 {different}・左のみ {left_only}・右のみ {right_only}",
                 screen.entries.len()
             );
             if pending > 0 {
@@ -810,13 +810,13 @@ impl App {
             out
         };
         let header = row![
-            text("フォルダーを比べる").size(15),
+            text("フォルダーを比較").size(15),
             text(summary).size(12).width(Length::Fill),
             fluent::checkbox(screen.only_different)
-                .label("違うものだけ")
+                .label("相違のみ")
                 .text_size(12)
                 .on_toggle(|on| Message::Folder(FolderMessage::OnlyDifferent(on))),
-            button(text("比べ直す").size(12))
+            button(text("再比較").size(12))
                 .padding([4, 10])
                 .on_press_maybe(
                     (!screen.listing && !screen.copying())
@@ -839,23 +839,23 @@ impl App {
         };
         let selected = screen.selected_count();
         let actions = row![
-            small("全部選ぶ", FolderMessage::SelectAll, idle),
-            small("違うものだけ選ぶ", FolderMessage::SelectDifferent, idle),
+            small("すべて選択", FolderMessage::SelectAll, idle),
+            small("相違のみ選択", FolderMessage::SelectDifferent, idle),
             small(
-                "選ぶのをやめる",
+                "選択を解除",
                 FolderMessage::SelectNone,
                 idle && selected > 0
             ),
-            text(format!("{selected} 件を選んでいます"))
+            text(format!("{selected} 件を選択中"))
                 .size(12)
                 .width(Length::Fill),
             small(
-                "左 → 右へ写す…",
+                "左 → 右へコピー…",
                 FolderMessage::Copy(Direction::LeftToRight),
                 idle && selected > 0
             ),
             small(
-                "右 → 左へ写す…",
+                "右 → 左へコピー…",
                 FolderMessage::Copy(Direction::RightToLeft),
                 idle && selected > 0
             ),
@@ -881,10 +881,10 @@ impl App {
             let mark = match &entry.status {
                 None => "… 照合中".to_owned(),
                 Some(Status::Same) => "＝ 同じ".to_owned(),
-                Some(Status::Different) => "≠ 違う".to_owned(),
-                Some(Status::LeftOnly) => "← 左だけ".to_owned(),
-                Some(Status::RightOnly) => "→ 右だけ".to_owned(),
-                Some(Status::Error(reason)) => format!("！ 読めない（{reason}）"),
+                Some(Status::Different) => "≠ 相違".to_owned(),
+                Some(Status::LeftOnly) => "← 左のみ".to_owned(),
+                Some(Status::RightOnly) => "→ 右のみ".to_owned(),
+                Some(Status::Error(reason)) => format!("！ 読み込めない（{reason}）"),
             };
             let label = row![
                 text(mark).size(12).width(Length::Fixed(110.0)),
@@ -923,7 +923,7 @@ impl App {
                 match &screen.copy {
                     Some(copy) => self.folder_copy_panel(screen, copy),
                     None => text(
-                        "行を押すと、そのファイルどうしを比べます（片方にしか無いものは、無い側を空で開きます）。印を付けた行はまとめて写せます"
+                        "行をクリックすると、そのファイルどうしを比較します（片方にだけあるものは、ない側を空で開きます）。チェックを付けた行はまとめてコピーできます"
                     )
                     .size(11)
                     .into(),
@@ -1105,7 +1105,7 @@ mod tests {
         assert!(screen.copy.is_none(), "失敗が無ければ閉じる");
         assert_eq!(screen.entries.len(), 3, "両方から無くなった行は外す");
         assert_eq!(screen.selected_count(), 0);
-        assert_eq!(screen.pending(), 3, "写した行は比べ直す");
+        assert_eq!(screen.pending(), 3, "コピーした行は比べ直す");
         // 確かめる設定を切ると、すぐ写す（消すことはしない）
         app.settings.diff_copy_confirm = false;
         std::fs::write(left.join("diff.md"), "また変えた").unwrap();

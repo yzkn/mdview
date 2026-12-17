@@ -194,9 +194,9 @@ fn cmap(mapping: &BTreeMap<u32, u16>) -> Vec<u8> {
 
 /// 使った字だけを残した字体（TrueType）。字体が読めなければ理由
 pub fn subset(font: &[u8], chars: &BTreeSet<char>) -> Result<Vec<u8>, String> {
-    let face =
-        ttf_parser::Face::parse(font, 0).map_err(|error| format!("字体を読めない: {error}"))?;
-    let tables = tables(font).ok_or("字体の表を読めない")?;
+    let face = ttf_parser::Face::parse(font, 0)
+        .map_err(|error| format!("フォントを読み込めない: {error}"))?;
+    let tables = tables(font).ok_or("フォントのテーブルを読み込めない")?;
     let get = |tag: &[u8; 4]| {
         tables
             .get(tag)
@@ -301,7 +301,7 @@ fn name_utf16le(font: &[u8], id: u16) -> Vec<u8> {
 
 /// 字体を EOT（圧縮しない。版 0x00020001）に包む
 pub fn eot(font: &[u8]) -> Result<Vec<u8>, String> {
-    let tables = tables(font).ok_or("字体の表を読めない")?;
+    let tables = tables(font).ok_or("フォントのテーブルを読み込めない")?;
     let os2 = tables.get(b"OS/2").copied().ok_or("OS/2 の表が無い")?;
     let head = tables.get(b"head").copied().ok_or("head の表が無い")?;
     let mut out = Vec::new();

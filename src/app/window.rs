@@ -471,7 +471,7 @@ impl App {
             |name| name.to_string_lossy().into_owned(),
         );
         self.notice = Some(notice::Notice::plain(format!(
-            "{name} はほかのウィンドウで開いているので、そのウィンドウを前に出しました"
+            "{name} はほかのウィンドウで開いているため、そのウィンドウを前面に表示しました"
         )));
         Task::none()
     }

@@ -191,11 +191,14 @@ async fn serve(listener: tokio::net::TcpListener, port: u16) {
                     if !authorized(header, &token) {
                         return Ok::<_, std::convert::Infallible>(refuse(
                             hyper::StatusCode::UNAUTHORIZED,
-                            "合言葉が違います（Authorization: Bearer <合言葉>）",
+                            "トークンが正しくありません（Authorization: Bearer <トークン>）",
                         ));
                     }
                     if request.uri().path() != PATH {
-                        return Ok(refuse(hyper::StatusCode::NOT_FOUND, "道が違います（/mcp）"));
+                        return Ok(refuse(
+                            hyper::StatusCode::NOT_FOUND,
+                            "パスが正しくありません（/mcp）",
+                        ));
                     }
                     tower_call(&mut service, request).await
                 }

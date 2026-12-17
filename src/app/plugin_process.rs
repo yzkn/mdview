@@ -100,7 +100,7 @@ fn spawn(spec: &ProcessSpec) -> Result<Running, String> {
     }
     let mut child = command
         .spawn()
-        .map_err(|error| format!("「{}」を起こせません（{error}）", spec.label()))?;
+        .map_err(|error| format!("「{}」を起動できません（{error}）", spec.label()))?;
     let stdin = child.stdin.take().ok_or("標準入力を開けません")?;
     let stdout = child.stdout.take().ok_or("標準出力を開けません")?;
     let stderr = child.stderr.take().ok_or("標準エラー出力を開けません")?;
@@ -209,7 +209,7 @@ fn exchange(
     };
     writeln!(running.stdin, "{request}")
         .and_then(|_| running.stdin.flush())
-        .map_err(|error| format!("プログラムへ頼めません（{error}）"))?;
+        .map_err(|error| format!("プログラムへ要求を送れません（{error}）"))?;
     let deadline = Instant::now() + timeout;
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
@@ -429,7 +429,7 @@ mod tests {
             &job(Work::Command("c".to_owned()), &[]),
             &missing,
         );
-        assert!(out.error.unwrap().contains("起こせません"));
+        assert!(out.error.unwrap().contains("起動できません"));
         drop(processes);
         let _ = std::fs::remove_dir_all(&dir);
     }

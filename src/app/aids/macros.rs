@@ -252,7 +252,7 @@ impl App {
         if steps.len() >= LIMIT {
             let steps = state.recording.take().unwrap_or_default();
             self.notice = Some(super::super::notice::Notice::plain(format!(
-                "マクロは {LIMIT} 手までです。ここで記録を終えました"
+                "マクロは {LIMIT} 操作までです。ここで記録を終了しました"
             )));
             let _ = self.finish_recording(steps);
         }
@@ -277,7 +277,7 @@ impl App {
                 // 記録を始める操作そのものは覚えない
                 state.taken = true;
                 self.notice = Some(super::super::notice::Notice::plain(
-                    "マクロを記録しています（Ctrl + Shift + R で終える）",
+                    "マクロを記録しています（Ctrl + Shift + R で終了）",
                 ));
                 Task::none()
             }
@@ -289,7 +289,7 @@ impl App {
         let count = steps.len();
         if count == 0 {
             self.notice = Some(super::super::notice::Notice::plain(
-                "マクロの記録を終えました（0 手。前のマクロを残します）",
+                "マクロの記録を終了しました（0 操作。前のマクロを残します）",
             ));
             return Task::none();
         }
@@ -300,7 +300,7 @@ impl App {
             recorded: now_text(),
         });
         self.notice = Some(super::super::notice::Notice::plain(format!(
-            "マクロの記録を終えました（{count} 手）"
+            "マクロの記録を終了しました（{count} 操作）"
         )));
         self.open_menu = None;
         iced::advanced::widget::operate(iced::advanced::widget::operation::focusable::focus(
@@ -396,7 +396,7 @@ impl App {
                 self.touch_settings();
                 format!("マクロ「{name}」を保存しました（編集 → マクロを再生）")
             }
-            None => "保存できない手を含むため、保存しませんでした（この起動の間は Ctrl + Shift + E で再生できます）"
+            None => "保存できない操作を含むため、保存しませんでした（アプリを終了するまでは Ctrl + Shift + E で再生できます）"
                 .to_owned(),
         };
         self.notice = Some(super::super::notice::Notice::plain(message));
@@ -407,7 +407,7 @@ impl App {
     pub(super) fn discard_macro(&mut self) -> Task<Message> {
         if self.aids.macros.naming.take().is_some() {
             self.notice = Some(super::super::notice::Notice::plain(
-                "マクロを保存しませんでした（この起動の間は Ctrl + Shift + E で再生できます）",
+                "マクロを保存しませんでした（アプリを終了するまでは Ctrl + Shift + E で再生できます）",
             ));
         }
         self.focus_editor_now()
@@ -490,7 +490,7 @@ impl App {
             .size(12),
             row![
                 text("タイトル").size(12).width(Length::Fixed(56.0)),
-                fluent::text_input("メニューに出す名前", &naming.title)
+                fluent::text_input("メニューに表示する名前", &naming.title)
                     .id(macro_title_id())
                     .on_input(|v| Message::Aid(Aid::MacroTitle(v)))
                     .on_submit(Message::Aid(Aid::MacroSave))
@@ -502,7 +502,7 @@ impl App {
             row![
                 text("説明").size(12).width(Length::Fixed(56.0)),
                 fluent::text_input(
-                    "メニューで乗ったときに出す（省いてよい）",
+                    "メニューでポインターを合わせたときに表示（省略可）",
                     &naming.description
                 )
                 .on_input(|v| Message::Aid(Aid::MacroDescription(v)))

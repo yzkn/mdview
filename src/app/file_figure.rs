@@ -179,12 +179,12 @@ impl App {
             )
             .into(),
             None if figure.error.is_some() => text("").into(),
-            None => text("描いています…").size(13).into(),
+            None => text("描画しています…").size(13).into(),
         };
         let mut content = column![toolbar].spacing(6);
         if let Some(error) = &figure.error {
             // **前に描けた図は残す**（打っている途中の書き間違いで消えると、見ながら直せない）
-            content = content.push(text(format!("描けません: {error}")).size(12));
+            content = content.push(text(format!("描画できません: {error}")).size(12));
         }
         Some(
             container(content.push(container(body).width(Length::Fill).height(Length::Fill)))

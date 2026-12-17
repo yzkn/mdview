@@ -148,9 +148,9 @@ impl App {
                 Restructure::Renumber => "番号を振り直すリストがありません",
                 Restructure::ToggleTask => "キャレットの行はチェックの項目ではありません",
                 Restructure::Heading { .. } => {
-                    "キャレットの行は見出しではないか、それ以上動かせません"
+                    "キャレットの行は見出しではないか、それ以上移動できません"
                 }
-                Restructure::MoveSection { .. } => "入れ替える同じ段の節がありません",
+                Restructure::MoveSection { .. } => "入れ替える同じレベルのセクションがありません",
             }));
         }
     }

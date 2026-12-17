@@ -11,7 +11,7 @@ use super::{status, App, Message};
 
 /// 先頭だけを開いているときに、保存・読み取り専用の解除を断る知らせ
 pub(super) const LOCKED_NOTICE: &str =
-    "大きすぎるため先頭だけを開いています。保存・編集するには、帯の「全部を開く」で全体を読み込んでください";
+    "大きすぎるため先頭だけを開いています。保存・編集するには、バーの [すべて開く] で全体を読み込んでください";
 
 impl App {
     /// 文書を据えたあと: 先頭だけなら読み取り専用に、全部を開いたら（自分が付けた）読み取り専用を外す
@@ -54,13 +54,13 @@ impl App {
         let content: Element<'_, Message> = if self.whole_confirm {
             row![
                 text(format!(
-                    "全体（{size}）を読み込みます。開くまで時間が掛かり、メモリを多く使います（大きさの数倍）。開きますか？"
+                    "全体（{size}）を読み込みます。開くまで時間がかかり、メモリを多く使います（ファイルサイズの数倍）。開きますか?"
                 ))
                 .size(12),
                 button(text("開く").size(11))
                     .padding([2, 8])
                     .on_press(Message::OpenWhole(true)),
-                button(text("やめる").size(11))
+                button(text("キャンセル").size(11))
                     .padding([2, 8])
                     .on_press(Message::DismissWholeConfirm),
             ]
@@ -73,7 +73,7 @@ impl App {
                     "大きすぎるため（{size}）、先頭の {shown} だけを読み取り専用で開いています。"
                 ))
                 .size(12),
-                button(text("全部を開く").size(11))
+                button(text("すべて開く").size(11))
                     .padding([2, 8])
                     .on_press(Message::OpenWhole(false)),
             ]

@@ -273,7 +273,7 @@ impl WindowMaterial {
 impl std::fmt::Display for WindowMaterial {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            Self::Mica => "Mica 風（壁紙をぼかした地）",
+            Self::Mica => "Mica 風（壁紙をぼかした背景）",
             Self::Opaque => "不透明",
         })
     }
@@ -350,7 +350,7 @@ impl std::fmt::Display for SlideExport {
         f.write_str(match self {
             Self::Pdf => "PDF（1 枚 1 ページ）",
             Self::Html => "HTML（1 枚 1 区画）",
-            Self::Pptx => "PPTX（文字を直せる）",
+            Self::Pptx => "PPTX（文字を編集可能）",
         })
     }
 }
@@ -431,8 +431,8 @@ impl std::fmt::Display for DiffLayout {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::SideBySide => "左右に並べる",
-            Self::Unified => "1 列に混ぜる（読むだけ）",
-            Self::Preview => "プレビュー（読むだけ）",
+            Self::Unified => "1 列に統合（読み取り専用）",
+            Self::Preview => "プレビュー（読み取り専用）",
         })
     }
 }
@@ -469,7 +469,7 @@ impl DiffWhitespace {
 impl std::fmt::Display for DiffWhitespace {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            Self::Exact => "空白も比べる",
+            Self::Exact => "空白も比較",
             Self::IgnoreChanges => "空白の量の違いを無視",
             Self::IgnoreAll => "空白をすべて無視",
         })
@@ -716,9 +716,20 @@ pub struct Settings {
     /// パネルを出しているか・幅（窓ごと）
     pub ai_panel_visible: bool,
     pub ai_panel_width: f32,
-    /// 使う CLI（`claude-code`・`copilot`）・実行ファイルの場所（空なら `PATH` から探す）
+    /// 既定の質問先（v4.1.0。v4.0.0 では「使う CLI」）
     pub ai_agent: String,
-    pub ai_agent_path: String,
+    /// 使う質問先（v4.1.0 R-13。`,` で区切った鍵の並び）
+    pub ai_agents: String,
+    /// 質問先ごとの実行ファイルの場所（v4.1.0。`鍵=場所|鍵=場所`。無い質問先は `PATH` から探す）
+    pub ai_agent_paths: String,
+    /// 質問先ごとの外部通信の同意の日時（v4.1.0 R-13。`鍵=日時|…`）
+    pub ai_consents: String,
+    /// 質問先ごとに最後に選んだモデル（v4.1.0 R-15。`鍵=モデル|…`）
+    pub ai_models: String,
+    /// 質問先を切り替えたときに、直近のやりとりを添える（v4.1.0 R-14）
+    pub ai_share_recent: bool,
+    /// GitHub Copilot CLI でローカルのモデルだけを使う（v4.1.0 R-12。`COPILOT_OFFLINE=true` で起動する）
+    pub ai_copilot_offline: bool,
     /// 許可のモード（`ask`・`accept-edits`・`plan`）。**全部を確認なしで通すモードは持たない**
     pub ai_permission_mode: String,
     /// CLI の作業フォルダ（空なら文書のフォルダ）
@@ -1048,7 +1059,12 @@ impl Default for Settings {
             ai_panel_visible: false,
             ai_panel_width: AI_PANEL_WIDTH,
             ai_agent: AI_AGENTS[0].to_owned(),
-            ai_agent_path: String::new(),
+            ai_agents: AI_AGENTS[0].to_owned(),
+            ai_agent_paths: String::new(),
+            ai_consents: String::new(),
+            ai_models: String::new(),
+            ai_share_recent: true,
+            ai_copilot_offline: false,
             ai_permission_mode: AI_PERMISSION_MODES[0].to_owned(),
             ai_working_dir: String::new(),
             ai_send_ctrl_enter: false,
@@ -1165,7 +1181,50 @@ pub const AI_PANEL_WIDTH: f32 = 420.0;
 pub const AI_PANEL_WIDTH_MIN: f32 = 260.0;
 pub const AI_PANEL_WIDTH_MAX: f32 = 1000.0;
 /// AI パネルの CLI と許可のモードの名前（先頭が既定）
-pub const AI_AGENTS: [&str; 2] = ["claude-code", "copilot"];
+pub const AI_AGENTS: [&str; 5] = ["claude-code", "copilot", "gemini", "opencode", "codex"];
+/// 利用者が登録する ACP の CLI の数（v4.1.0 R-11。鍵は `custom-1`〜`custom-10`）
+pub const AI_CUSTOM_MAX: usize = 10;
+
+/// 質問先の鍵として受け付けるか（決まった CLI か、`custom-<1〜10>`）
+pub fn is_ai_agent_key(key: &str) -> bool {
+    AI_AGENTS.contains(&key)
+        || key
+            .strip_prefix("custom-")
+            .and_then(|n| n.parse::<usize>().ok())
+            .is_some_and(|n| (1..=AI_CUSTOM_MAX).contains(&n) && !key.contains('+'))
+}
+
+/// `鍵=値|鍵=値` の表から 1 つ引く（v4.1.0。質問先ごとの場所・同意・モデル）
+pub fn ai_map_get<'a>(map: &'a str, key: &str) -> Option<&'a str> {
+    map.split('|')
+        .filter_map(|pair| pair.split_once('='))
+        .find(|(k, _)| *k == key)
+        .map(|(_, v)| v)
+        .filter(|v| !v.is_empty())
+}
+
+/// 表の 1 つを書き換える（空なら消す）。**値に `|`・`=`・`"`・改行を含むなら書き換えない**（`false` を返す）
+pub fn ai_map_set(map: &mut String, key: &str, value: &str) -> bool {
+    if value.contains(['|', '=', '"', '\n', '\r']) || key.contains(['|', '=']) {
+        return false;
+    }
+    let mut pairs: Vec<(String, String)> = map
+        .split('|')
+        .filter_map(|pair| pair.split_once('='))
+        .filter(|(k, v)| *k != key && !v.is_empty())
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .collect();
+    if !value.is_empty() {
+        pairs.push((key.to_owned(), value.to_owned()));
+    }
+    pairs.sort();
+    *map = pairs
+        .iter()
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect::<Vec<_>>()
+        .join("|");
+    true
+}
 pub const AI_PERMISSION_MODES: [&str; 3] = ["ask", "accept-edits", "plan"];
 
 fn quotable(text: &str) -> bool {
@@ -1447,17 +1506,22 @@ impl Settings {
         out.push_str(&super::mcp_access::to_toml(&self.mcp_permissions));
         // AI パネル（v4.0.0）
         out.push_str(&format!(
-            "ai_panel_enabled = {}\nai_panel_visible = {}\nai_panel_width = {}\nai_agent = \"{}\"\nai_permission_mode = \"{}\"\nai_send_ctrl_enter = {}\n",
+            "ai_panel_enabled = {}\nai_panel_visible = {}\nai_panel_width = {}\nai_agent = \"{}\"\nai_agents = \"{}\"\nai_permission_mode = \"{}\"\nai_send_ctrl_enter = {}\nai_share_recent = {}\nai_copilot_offline = {}\n",
             self.ai_panel_enabled,
             self.ai_panel_visible,
             self.ai_panel_width,
             self.ai_agent,
+            self.ai_agents,
             self.ai_permission_mode,
             self.ai_send_ctrl_enter,
+            self.ai_share_recent,
+            self.ai_copilot_offline,
         ));
         for (key, value) in [
             ("ai_consent_at", &self.ai_consent_at),
-            ("ai_agent_path", &self.ai_agent_path),
+            ("ai_agent_paths", &self.ai_agent_paths),
+            ("ai_consents", &self.ai_consents),
+            ("ai_models", &self.ai_models),
             ("ai_working_dir", &self.ai_working_dir),
         ] {
             if !value.is_empty() && quotable(value) {
@@ -1557,7 +1621,7 @@ impl Settings {
     /// 外部クレートを使わない。読むのは平らな数項目だけで、
     /// TOML の全機能は要らない。
     pub fn from_toml(text: &str) -> Self {
-        const BOOL_KEYS: [&str; 70] = [
+        const BOOL_KEYS: [&str; 72] = [
             "toc_visible",
             "scroll_sync",
             "show_invisibles",
@@ -1615,6 +1679,8 @@ impl Settings {
             "ai_panel_enabled",
             "ai_panel_visible",
             "ai_send_ctrl_enter",
+            "ai_share_recent",
+            "ai_copilot_offline",
             // スライド（v2.4.0 R-07 7a）
             "marp_slides",
             "marp_assist",
@@ -1650,6 +1716,9 @@ impl Settings {
         let mut macros: Vec<(usize, crate::edit::macros::SavedMacro)> = Vec::new();
         let mut last = WindowRect::default();
         let mut last_seen = 0;
+        // v4.0.0 の 1 つだけの実行ファイルの場所（v4.1.0 で質問先ごとの表へ移す）
+        let mut old_agent_path = String::new();
+        let mut agents_seen = false;
 
         for line in text.lines() {
             let line = line.trim();
@@ -1833,10 +1902,24 @@ impl Settings {
                 "ai_panel_enabled" => settings.ai_panel_enabled = flag,
                 "ai_panel_visible" => settings.ai_panel_visible = flag,
                 "ai_send_ctrl_enter" => settings.ai_send_ctrl_enter = flag,
+                "ai_share_recent" => settings.ai_share_recent = flag,
+                "ai_copilot_offline" => settings.ai_copilot_offline = flag,
                 "ai_consent_at" => settings.ai_consent_at = value.to_owned(),
-                "ai_agent_path" => settings.ai_agent_path = value.to_owned(),
+                "ai_agent_path" => old_agent_path = value.to_owned(),
+                "ai_agent_paths" => settings.ai_agent_paths = value.to_owned(),
+                "ai_consents" => settings.ai_consents = value.to_owned(),
+                "ai_models" => settings.ai_models = value.to_owned(),
                 "ai_working_dir" => settings.ai_working_dir = value.to_owned(),
-                "ai_agent" if AI_AGENTS.contains(&value) => settings.ai_agent = value.to_owned(),
+                "ai_agent" if is_ai_agent_key(value) => settings.ai_agent = value.to_owned(),
+                "ai_agents" => {
+                    agents_seen = true;
+                    settings.ai_agents = value
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|key| is_ai_agent_key(key))
+                        .collect::<Vec<_>>()
+                        .join(",");
+                }
                 "ai_permission_mode" if AI_PERMISSION_MODES.contains(&value) => {
                     settings.ai_permission_mode = value.to_owned()
                 }
@@ -2097,7 +2180,31 @@ impl Settings {
             .map(|(_, path)| path)
             .take(settings.recent_limit)
             .collect();
+        settings.upgrade_ai(agents_seen, &old_agent_path);
         settings
+    }
+
+    /// v4.0.0 の AI パネルの設定を引き継ぐ（v4.1.0）。
+    ///
+    /// - 使う質問先が書かれていなければ、既定の質問先だけを使う
+    /// - 同意の日時は、そのときの既定の質問先への同意とする
+    /// - 1 つだけの実行ファイルの場所は、既定の質問先の場所とする
+    fn upgrade_ai(&mut self, agents_seen: bool, old_agent_path: &str) {
+        if !agents_seen || self.ai_agents.is_empty() {
+            self.ai_agents = self.ai_agent.clone();
+        }
+        if !self.ai_agents.split(',').any(|key| key == self.ai_agent) {
+            self.ai_agents = format!("{},{}", self.ai_agent, self.ai_agents);
+        }
+        if self.ai_consents.is_empty() && !self.ai_consent_at.is_empty() {
+            let agent = self.ai_agent.clone();
+            let at = self.ai_consent_at.clone();
+            ai_map_set(&mut self.ai_consents, &agent, &at);
+        }
+        if self.ai_agent_paths.is_empty() && !old_agent_path.is_empty() {
+            let agent = self.ai_agent.clone();
+            ai_map_set(&mut self.ai_agent_paths, &agent, old_agent_path);
+        }
     }
 
     /// 読む。
@@ -2119,7 +2226,7 @@ impl Settings {
     /// ディスク上の設定と合わせる。合わせないと、
     /// 後から閉じた窓が、先に閉じた窓で開いたものを消してしまう
     pub fn save(&self) -> Result<(), String> {
-        let path = settings_path().ok_or_else(|| "設定の置き場が分からない".to_owned())?;
+        let path = settings_path().ok_or_else(|| "設定の保存先が分からない".to_owned())?;
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|error| format!("{error}"))?;
         }
@@ -2456,7 +2563,12 @@ mod tests {
             ai_panel_visible: true,
             ai_panel_width: 500.0,
             ai_agent: "copilot".to_owned(),
-            ai_agent_path: "C:\\tools\\agent.exe".to_owned(),
+            ai_agents: "copilot,gemini,custom-2".to_owned(),
+            ai_agent_paths: "copilot=C:\\tools\\agent.exe|gemini=/usr/bin/gemini".to_owned(),
+            ai_consents: "copilot=2026-12-15 10:00|gemini=2026-12-17 09:00".to_owned(),
+            ai_models: "claude-code=opus|copilot=gpt-5".to_owned(),
+            ai_share_recent: false,
+            ai_copilot_offline: true,
             ai_permission_mode: "plan".to_owned(),
             ai_working_dir: "/home/me/work".to_owned(),
             ai_send_ctrl_enter: true,
@@ -2577,9 +2689,13 @@ mod tests {
             ..Settings::default()
         };
         let merged = Settings::merge_changes(&disk, &baseline, &mine);
-        assert_eq!(merged.theme, ThemePreference::Dark, "他の窓の変更が消えた");
+        assert_eq!(
+            merged.theme,
+            ThemePreference::Dark,
+            "他のウィンドウの変更が消えた"
+        );
         assert_eq!(merged.tab_width, 8);
-        assert!(!merged.minimap, "この窓の変更が消えた");
+        assert!(!merged.minimap, "このウィンドウの変更が消えた");
     }
 
     /// 同じ項目を両方で変えたら、いま書く窓のほうが勝つ。
@@ -2792,6 +2908,56 @@ mod tests {
         assert_eq!(settings.ai_permission_mode, "ask");
         assert_eq!(settings.ai_panel_width, AI_PANEL_WIDTH);
         assert!(!Settings::default().ai_panel_enabled);
+        // 決まった名前と、登録した CLI（custom-1〜10）だけを採る（v4.1.0）
+        let settings = Settings::from_toml(
+            "ai_agent = \"custom-3\"\nai_agents = \"gemini, nothing,custom-11,custom-3\"",
+        );
+        assert_eq!(settings.ai_agent, "custom-3");
+        assert_eq!(settings.ai_agents, "gemini,custom-3");
+        assert!(!is_ai_agent_key("custom-0"));
+        assert!(!is_ai_agent_key("custom-+1"));
+    }
+
+    /// v4.0.0 の設定を引き継ぐ（v4.1.0）。同意と実行ファイルの場所は、そのときの既定の質問先のもの
+    #[test]
+    fn v400_ai_settings_are_upgraded() {
+        let settings = Settings::from_toml(
+            "ai_agent = \"copilot\"\nai_consent_at = \"2026-12-15 10:00\"\nai_agent_path = \"C:\\tools\\copilot.exe\"",
+        );
+        assert_eq!(settings.ai_agents, "copilot");
+        assert_eq!(
+            ai_map_get(&settings.ai_consents, "copilot"),
+            Some("2026-12-15 10:00")
+        );
+        assert_eq!(
+            ai_map_get(&settings.ai_agent_paths, "copilot"),
+            Some("C:\\tools\\copilot.exe")
+        );
+        assert_eq!(ai_map_get(&settings.ai_consents, "claude-code"), None);
+        // 既定は claude-code だけ・直近のやりとりを添える
+        let fresh = Settings::from_toml("");
+        assert_eq!(fresh.ai_agents, "claude-code");
+        assert!(fresh.ai_share_recent);
+        assert!(!fresh.ai_copilot_offline);
+        // 既定の質問先は、使う質問先に必ず入る
+        let settings = Settings::from_toml("ai_agent = \"gemini\"\nai_agents = \"copilot\"");
+        assert_eq!(settings.ai_agents, "gemini,copilot");
+    }
+
+    /// 質問先ごとの表（v4.1.0）
+    #[test]
+    fn ai_maps_set_and_get() {
+        let mut map = String::new();
+        assert!(ai_map_set(&mut map, "copilot", "gpt-5"));
+        assert!(ai_map_set(&mut map, "claude-code", "opus"));
+        assert_eq!(map, "claude-code=opus|copilot=gpt-5");
+        assert!(ai_map_set(&mut map, "copilot", "ollama/llama3:8b"));
+        assert_eq!(ai_map_get(&map, "copilot"), Some("ollama/llama3:8b"));
+        assert!(ai_map_set(&mut map, "copilot", ""));
+        assert_eq!(map, "claude-code=opus");
+        assert!(!ai_map_set(&mut map, "copilot", "a|b"));
+        assert!(!ai_map_set(&mut map, "copilot", "a=b"));
+        assert_eq!(ai_map_get(&map, "copilot"), None);
     }
 
     /// 画像の置き場は文書の外へ出られない（R-17）。

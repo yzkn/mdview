@@ -36,28 +36,28 @@ pub enum Place {
 const KEYS: [(&str, &str, bool); 8] = [
     ("theme", "テーマ（全体）", true),
     ("size", "スライドの大きさ（全体）", true),
-    ("paginate", "ページ番号を出す", false),
-    ("header", "頭書き", false),
-    ("footer", "足書き", false),
+    ("paginate", "ページ番号を表示", false),
+    ("header", "ヘッダー", false),
+    ("footer", "フッター", false),
     ("class", "スライドの class", false),
-    ("backgroundColor", "地の色", false),
-    ("color", "字の色", false),
+    ("backgroundColor", "背景色", false),
+    ("color", "文字色", false),
 ];
 
 /// 鍵の値の候補
 fn values(key: &str) -> Vec<(&'static str, &'static str)> {
     match key {
         "theme" => vec![
-            ("default", "白地（Marp の既定）"),
-            ("gaia", "クリーム色の地"),
-            ("uncover", "真ん中に寄せる"),
+            ("default", "白の背景（Marp の既定）"),
+            ("gaia", "クリーム色の背景"),
+            ("uncover", "中央揃え"),
         ],
         "size" => vec![("16:9", "1280 × 720"), ("4:3", "960 × 720")],
         "paginate" | "marp" => vec![("true", "使う"), ("false", "使わない")],
         "class" => vec![
             ("invert", "色を返す"),
-            ("lead", "真ん中に寄せる"),
-            ("gaia", "gaia の色の地（gaia のとき）"),
+            ("lead", "中央揃え"),
+            ("gaia", "gaia の色の背景（gaia のとき）"),
         ],
         "backgroundColor" | "color" => vec![
             ("white", "白"),

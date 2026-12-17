@@ -145,6 +145,9 @@ pub enum Message {
     },
     /// 右クリックのメニューの外を押した。**閉じるだけ**で、下にあるものには届けない
     DismissContextMenu,
+    /// メニューバーのメニューの外を押した・窓が非アクティブになった（v4.1.0 R-16）。
+    /// **閉じるだけ**で、下にあるものには届けない
+    DismissMenu,
     /// 切り取り
     Cut,
     /// コピー
@@ -629,18 +632,18 @@ impl TableEdit {
     pub fn label(self) -> &'static str {
         use crate::edit::table::Align;
         match self {
-            Self::InsertRow { below: false } => "表の上に行を足す",
-            Self::InsertRow { below: true } => "表の下に行を足す",
-            Self::DeleteRow => "表の行を消す",
-            Self::InsertColumn { right: false } => "表の左に列を足す",
-            Self::InsertColumn { right: true } => "表の右に列を足す",
-            Self::DeleteColumn => "表の列を消す",
-            Self::Align(Align::Left) => "列を左に寄せる",
-            Self::Align(Align::Center) => "列を中央に寄せる",
-            Self::Align(Align::Right) => "列を右に寄せる",
-            Self::Align(Align::None) => "列の寄せ方を外す",
-            Self::MergeCells => "表のセルをつなぐ",
-            Self::SplitCell => "表のセルを分ける",
+            Self::InsertRow { below: false } => "表の上に行を追加",
+            Self::InsertRow { below: true } => "表の下に行を追加",
+            Self::DeleteRow => "表の行を削除",
+            Self::InsertColumn { right: false } => "表の左に列を追加",
+            Self::InsertColumn { right: true } => "表の右に列を追加",
+            Self::DeleteColumn => "表の列を削除",
+            Self::Align(Align::Left) => "列を左揃え",
+            Self::Align(Align::Center) => "列を中央揃え",
+            Self::Align(Align::Right) => "列を右揃え",
+            Self::Align(Align::None) => "列の揃えを解除",
+            Self::MergeCells => "表のセルを結合",
+            Self::SplitCell => "表のセルを分割",
         }
     }
 

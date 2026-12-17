@@ -1,4 +1,5 @@
-//! ACP（Agent Client Protocol）。GitHub Copilot CLI（`copilot --acp --stdio`）と、1 行 1 件の JSON-RPC 2.0 で話す。
+//! ACP（Agent Client Protocol）。GitHub Copilot CLI（`copilot --acp --stdio`）・Gemini CLI（`gemini --acp`）などと、
+//! 1 行 1 件の JSON-RPC 2.0 で話す。
 //!
 //! 流れ: `initialize` → `session/new`（作業フォルダと MCP サーバー）→ `session/prompt`（答えが終わると結果が返る）。
 //! 答えの途中は `session/update` の通知で届く。CLI からの頼み `session/request_permission` には、利用者が選んだ
@@ -6,20 +7,30 @@
 //!
 //! mdview はファイルの読み書きと端末を**引き受けない**（`clientCapabilities` を偽にする）。CLI が自分で読み書きする。
 //! Copilot の ACP は公開プレビューで変わりうるため、**知らない通知・頼みは読み飛ばし、知らない頼みには誤りで答える**。
+//!
+//! モデルの切り替え（v4.1.0 R-15）: `session/new` の応答の `configOptions` のうち category が `model` の項目を選択肢にし、
+//! `session/set_config_option` で切り替える。無ければ旧方式（不安定版）の `models` と `session/set_model` を使う。
+//! ログイン（v4.1.0 R-13）: `initialize` の応答の `authMethods` を覚え、`session/new` が認証の誤りなら選択肢として出す。
+//! 選んだら `authenticate` を送り、通ったら `session/new` を送り直す
 
 use std::collections::HashMap;
 use std::path::Path;
 
 use serde_json::{json, Value};
 
-use super::{one_line, AgentEvent, PermissionOption, PermissionRequest};
+use super::{one_line, AgentEvent, AuthMethod, ModelChoices, PermissionOption, PermissionRequest};
 
 /// 送った頼みが何だったか
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Pending {
     Initialize,
     NewSession,
     Prompt,
+    Authenticate,
+    /// `session/set_config_option`（応答に選択肢がそろって返る）
+    SetConfig,
+    /// 旧方式の `session/set_model`（応答に選択肢は無い。選んだ値を覚えておく）
+    SetModel(String),
 }
 
 /// MCP サーバーの起こし方（`session/new` に渡す）
@@ -38,15 +49,17 @@ pub struct AcpClient {
     session_id: Option<String>,
     /// 会話が始まる前に送られた入力（始まったら送る）
     queued: Vec<String>,
+    /// `session/new` が認証以外の理由で失敗した（次の入力で送り直す）
+    session_failed: bool,
     cwd: String,
     mcp: Vec<McpServer>,
+    /// `initialize` の応答の認証の方法（v4.1.0 R-13）
+    auth_methods: Vec<AuthMethod>,
+    /// 選べるモデル（v4.1.0 R-15）
+    models: Option<ModelChoices>,
 }
 
-pub fn session_args() -> Vec<String> {
-    vec!["--acp".into(), "--stdio".into()]
-}
-
-/// ブラウザで OAuth（`copilot login --web-flow`）
+/// Copilot のブラウザでの OAuth（`copilot login --web-flow`）
 pub fn login_args() -> Vec<String> {
     vec!["login".into(), "--web-flow".into()]
 }
@@ -65,6 +78,62 @@ impl AcpClient {
 
     pub fn session_id(&self) -> Option<&str> {
         self.session_id.as_deref()
+    }
+
+    pub fn models(&self) -> Option<&ModelChoices> {
+        self.models.as_ref()
+    }
+
+    pub fn auth_methods(&self) -> &[AuthMethod] {
+        &self.auth_methods
+    }
+
+    /// 認証の方法を選んだ（`authenticate`）
+    pub fn authenticate(&mut self, method_id: &str) -> Vec<String> {
+        vec![self.request(
+            "authenticate",
+            json!({"methodId": method_id}),
+            Pending::Authenticate,
+        )]
+    }
+
+    /// モデルを切り替える（v4.1.0 R-15）。会話が始まっていない・選択肢に無い・いまと同じなら何も送らない
+    pub fn set_model(&mut self, value: &str) -> Vec<String> {
+        let (Some(session_id), Some(models)) = (self.session_id.clone(), self.models.as_ref())
+        else {
+            return Vec::new();
+        };
+        if models.current == value || !models.options.iter().any(|(v, _)| v == value) {
+            return Vec::new();
+        }
+        match models.config_id.clone() {
+            Some(config_id) => vec![self.request(
+                "session/set_config_option",
+                json!({"sessionId": session_id, "configId": config_id, "value": value}),
+                Pending::SetConfig,
+            )],
+            None => vec![self.request(
+                "session/set_model",
+                json!({"sessionId": session_id, "modelId": value}),
+                Pending::SetModel(value.to_owned()),
+            )],
+        }
+    }
+
+    fn new_session(&mut self) -> String {
+        let mcp: Vec<Value> = self
+            .mcp
+            .iter()
+            .map(|server| {
+                json!({"name": server.name, "command": server.command, "args": server.args, "env": []})
+            })
+            .collect();
+        let cwd = self.cwd.clone();
+        self.request(
+            "session/new",
+            json!({"cwd": cwd, "mcpServers": mcp}),
+            Pending::NewSession,
+        )
     }
 
     fn request(&mut self, method: &str, params: Value, kind: Pending) -> String {
@@ -94,6 +163,9 @@ impl AcpClient {
     pub fn prompt(&mut self, text: &str) -> Vec<String> {
         let Some(session_id) = self.session_id.clone() else {
             self.queued.push(text.to_owned());
+            if std::mem::take(&mut self.session_failed) {
+                return vec![self.new_session()];
+            }
             return Vec::new();
         };
         vec![self.request(
@@ -136,8 +208,16 @@ impl AcpClient {
         match (method, id) {
             // CLI からの頼み
             (Some(method), Some(id)) => self.on_request(method, id, &value["params"]),
-            // CLI からの通知
-            (Some("session/update"), None) => (on_update(&value["params"]["update"]), Vec::new()),
+            // CLI からの通知。モデルの選択肢が変わった知らせは、ここで覚える（v4.1.0 R-15）
+            (Some("session/update"), None) => {
+                let update = &value["params"]["update"];
+                if update.get("sessionUpdate").and_then(Value::as_str)
+                    == Some("config_option_update")
+                {
+                    return (self.take_models(update), Vec::new());
+                }
+                (on_update(update), Vec::new())
+            }
             (Some(_), None) => (Vec::new(), Vec::new()),
             // こちらの頼みへの答え
             (None, Some(id)) => self.on_response(&id, &value),
@@ -214,8 +294,19 @@ impl AcpClient {
             let mut events = Vec::new();
             if auth {
                 events.push(AgentEvent::AuthRequired(message.clone()));
+                // ACP で選べる認証の方法があれば出す（v4.1.0 R-13）
+                if !self.auth_methods.is_empty() && kind != Pending::Authenticate {
+                    events.push(AgentEvent::AuthMethods(self.auth_methods.clone()));
+                }
             }
-            events.push(if kind == Pending::Prompt {
+            // 会話を始められなかった（使えないモデルなど）。待たせていた入力は捨てて往復を終え、
+            // 次の入力で送り直す。認証の誤りは、ログインの後に送り直す
+            let new_session_failed = kind == Pending::NewSession && !auth;
+            if new_session_failed {
+                self.queued.clear();
+                self.session_failed = true;
+            }
+            events.push(if kind == Pending::Prompt || new_session_failed {
                 AgentEvent::TurnEnd {
                     is_error: true,
                     detail: Some(message),
@@ -229,20 +320,40 @@ impl AcpClient {
         let result = &value["result"];
         match kind {
             Pending::Initialize => {
-                let mcp: Vec<Value> = self
-                    .mcp
-                    .iter()
-                    .map(|server| {
-                        json!({"name": server.name, "command": server.command, "args": server.args, "env": []})
+                self.auth_methods = result["authMethods"]
+                    .as_array()
+                    .map(|methods| {
+                        methods
+                            .iter()
+                            .filter_map(|m| {
+                                let id = m.get("id")?.as_str()?.to_owned();
+                                let name = m
+                                    .get("name")
+                                    .and_then(Value::as_str)
+                                    .map_or_else(|| id.clone(), |n| one_line(n, 60));
+                                Some(AuthMethod { id, name })
+                            })
+                            .collect()
                     })
-                    .collect();
-                let cwd = self.cwd.clone();
-                let line = self.request(
-                    "session/new",
-                    json!({"cwd": cwd, "mcpServers": mcp}),
-                    Pending::NewSession,
-                );
-                (Vec::new(), vec![line])
+                    .unwrap_or_default();
+                (Vec::new(), vec![self.new_session()])
+            }
+            Pending::Authenticate => {
+                let lines = if self.session_id.is_none() {
+                    vec![self.new_session()]
+                } else {
+                    Vec::new()
+                };
+                (vec![AgentEvent::Authenticated], lines)
+            }
+            Pending::SetConfig => (self.take_models(result), Vec::new()),
+            Pending::SetModel(value) => {
+                let mut events = Vec::new();
+                if let Some(models) = self.models.as_mut() {
+                    models.current = value;
+                    events.push(AgentEvent::Models(models.clone()));
+                }
+                (events, Vec::new())
             }
             Pending::NewSession => {
                 let Some(session_id) = result.get("sessionId").and_then(Value::as_str) else {
@@ -254,13 +365,15 @@ impl AcpClient {
                     );
                 };
                 self.session_id = Some(session_id.to_owned());
-                let model = result["models"]["currentModelId"]
-                    .as_str()
-                    .map(str::to_owned);
-                let events = vec![AgentEvent::SessionStarted {
-                    session_id: session_id.to_owned(),
-                    model,
-                }];
+                let mut events = self.take_models(result);
+                let model = self.models.as_ref().map(|m| m.current_name().to_owned());
+                events.insert(
+                    0,
+                    AgentEvent::SessionStarted {
+                        session_id: session_id.to_owned(),
+                        model,
+                    },
+                );
                 let queued = std::mem::take(&mut self.queued);
                 let lines = queued.iter().flat_map(|text| self.prompt(text)).collect();
                 (events, lines)
@@ -282,6 +395,67 @@ impl AcpClient {
     }
 }
 
+impl AcpClient {
+    /// 応答・通知からモデルの選択肢を読んで覚える（読めたら [`AgentEvent::Models`]）
+    fn take_models(&mut self, value: &Value) -> Vec<AgentEvent> {
+        match parse_models(value) {
+            Some(models) => {
+                self.models = Some(models.clone());
+                vec![AgentEvent::Models(models)]
+            }
+            None => Vec::new(),
+        }
+    }
+}
+
+/// モデルの選択肢を読む。`configOptions` の category `model` を優先し、無ければ旧方式の `models`（v4.1.0 R-15）
+pub fn parse_models(value: &Value) -> Option<ModelChoices> {
+    if let Some(option) = value["configOptions"].as_array().and_then(|options| {
+        options.iter().find(|o| {
+            o.get("category").and_then(Value::as_str) == Some("model")
+                && o.get("type").and_then(Value::as_str).unwrap_or("select") == "select"
+        })
+    }) {
+        let mut choices = Vec::new();
+        for item in option["options"].as_array().into_iter().flatten() {
+            // 分類の入れ子（`group`）は平らにする
+            let inner = item["options"].as_array();
+            for choice in inner.map_or_else(|| vec![item], |list| list.iter().collect()) {
+                if let Some(v) = choice.get("value").and_then(Value::as_str) {
+                    let name = choice.get("name").and_then(Value::as_str).unwrap_or(v);
+                    choices.push((v.to_owned(), one_line(name, 60)));
+                }
+            }
+        }
+        return Some(ModelChoices {
+            config_id: option.get("id").and_then(Value::as_str).map(str::to_owned),
+            current: option
+                .get("currentValue")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+            options: choices,
+        });
+    }
+    let legacy = &value["models"];
+    let current = legacy.get("currentModelId").and_then(Value::as_str)?;
+    let options = legacy["availableModels"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|m| {
+            let id = m.get("modelId")?.as_str()?;
+            let name = m.get("name").and_then(Value::as_str).unwrap_or(id);
+            Some((id.to_owned(), one_line(name, 60)))
+        })
+        .collect();
+    Some(ModelChoices {
+        config_id: None,
+        current: current.to_owned(),
+        options,
+    })
+}
+
 /// `session/update` の中身
 fn on_update(update: &Value) -> Vec<AgentEvent> {
     let text = || {
@@ -300,19 +474,25 @@ fn on_update(update: &Value) -> Vec<AgentEvent> {
     match update.get("sessionUpdate").and_then(Value::as_str) {
         Some("agent_message_chunk") => text().map(AgentEvent::TextDelta).into_iter().collect(),
         Some("agent_thought_chunk") => text().map(AgentEvent::Thought).into_iter().collect(),
-        Some("tool_call") => vec![AgentEvent::ToolUse {
-            id: id(),
-            name: update
-                .get("kind")
-                .and_then(Value::as_str)
-                .unwrap_or("tool")
-                .to_owned(),
-            summary: update
+        Some("tool_call") => {
+            let title = update
                 .get("title")
                 .and_then(Value::as_str)
                 .map(|t| one_line(t, 120))
-                .unwrap_or_default(),
-        }],
+                .unwrap_or_default();
+            // `kind` は read・edit などの分類。`other` は何も伝えないので、
+            // そのときは題（Copilot では道具の名前）を名前にする（v4.0.1）
+            let (name, summary) = match update.get("kind").and_then(Value::as_str) {
+                Some(kind) if kind != "other" => (kind.to_owned(), title),
+                _ if title.is_empty() => ("tool".to_owned(), String::new()),
+                _ => (title, String::new()),
+            };
+            vec![AgentEvent::ToolUse {
+                id: id(),
+                name,
+                summary,
+            }]
+        }
         Some("tool_call_update") => match update.get("status").and_then(Value::as_str) {
             Some("completed") => vec![AgentEvent::ToolResult {
                 id: id(),
@@ -406,6 +586,18 @@ mod tests {
                 summary: "Reading a.md".into()
             }]
         );
+        // `kind` が other なら、題（道具の名前）を名前にする（v4.0.1）
+        let (events, _) = acp.on_line(
+            r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"c2","title":"mdview-replace_range","kind":"other","status":"pending"}}}"#,
+        );
+        assert_eq!(
+            events,
+            [AgentEvent::ToolUse {
+                id: "c2".into(),
+                name: "mdview-replace_range".into(),
+                summary: String::new()
+            }]
+        );
         let (events, _) = acp.on_line(
             r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"tool_call_update","toolCallId":"c1","status":"failed"}}}"#,
         );
@@ -457,5 +649,146 @@ mod tests {
         );
         assert!(matches!(events[0], AgentEvent::AuthRequired(_)));
         assert!(matches!(events[1], AgentEvent::Error(_)));
+    }
+
+    /// 認証以外の理由で会話を始められなければ、往復を誤りとして終え、次の入力で送り直す
+    #[test]
+    fn failed_new_session_ends_the_turn_and_retries() {
+        let mut acp = client();
+        acp.start();
+        let _ = acp.on_line(r#"{"jsonrpc":"2.0","id":1,"result":{}}"#);
+        assert!(acp.prompt("こんにちは").is_empty());
+        let (events, lines) = acp.on_line(
+            r#"{"jsonrpc":"2.0","id":2,"error":{"code":-32603,"message":"Model \"x\" is not available."}}"#,
+        );
+        assert!(lines.is_empty());
+        assert!(matches!(
+            &events[..],
+            [AgentEvent::TurnEnd { is_error: true, detail: Some(d), .. }] if d.contains("not available")
+        ));
+        let lines = acp.prompt("もう一度");
+        assert_eq!(parse(&lines[0])["method"], "session/new");
+        let (_, lines) = acp.on_line(r#"{"jsonrpc":"2.0","id":3,"result":{"sessionId":"s1"}}"#);
+        let sent = parse(&lines[0]);
+        assert_eq!(sent["method"], "session/prompt");
+        assert_eq!(sent["params"]["prompt"][0]["text"], "もう一度");
+    }
+
+    /// 会話を始めるまで進める（`initialize` の応答は `init`）
+    fn started(init: &str, new_session: &str) -> (AcpClient, Vec<AgentEvent>) {
+        let mut acp = client();
+        acp.start();
+        acp.on_line(init);
+        let (events, _) = acp.on_line(new_session);
+        (acp, events)
+    }
+
+    /// `configOptions` の category `model` を選択肢にし、`session/set_config_option` で切り替える（v4.1.0 R-15）
+    #[test]
+    fn models_come_from_config_options() {
+        let (mut acp, events) = started(
+            r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}"#,
+            r#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s1","configOptions":[
+                {"id":"mode","name":"Mode","category":"mode","type":"select","currentValue":"ask","options":[{"value":"ask","name":"Ask"}]},
+                {"id":"model","name":"Model","category":"model","type":"select","currentValue":"gpt-5","options":[
+                    {"group":"cloud","name":"Cloud","options":[{"value":"gpt-5","name":"GPT-5"},{"value":"sonnet","name":"Claude Sonnet"}]},
+                    {"value":"ollama/llama3","name":"llama3 (local)"}]}]}}"#,
+        );
+        assert_eq!(
+            events[0],
+            AgentEvent::SessionStarted {
+                session_id: "s1".into(),
+                model: Some("GPT-5".into())
+            }
+        );
+        let models = acp.models().unwrap().clone();
+        assert_eq!(models.config_id.as_deref(), Some("model"));
+        assert_eq!(
+            models
+                .options
+                .iter()
+                .map(|(v, _)| v.as_str())
+                .collect::<Vec<_>>(),
+            ["gpt-5", "sonnet", "ollama/llama3"]
+        );
+        assert_eq!(events[1], AgentEvent::Models(models));
+        // いまと同じ・選択肢に無いものは送らない
+        assert!(acp.set_model("gpt-5").is_empty());
+        assert!(acp.set_model("nothing").is_empty());
+        let line = parse(&acp.set_model("sonnet")[0]);
+        assert_eq!(line["method"], "session/set_config_option");
+        assert_eq!(line["params"]["configId"], "model");
+        assert_eq!(line["params"]["value"], "sonnet");
+        let id = line["id"].as_u64().unwrap();
+        let (events, _) = acp.on_line(&format!(
+            r#"{{"jsonrpc":"2.0","id":{id},"result":{{"configOptions":[{{"id":"model","category":"model","type":"select","currentValue":"sonnet","options":[{{"value":"gpt-5","name":"GPT-5"}},{{"value":"sonnet","name":"Claude Sonnet"}}]}}]}}}}"#
+        ));
+        assert!(matches!(&events[0], AgentEvent::Models(m) if m.current == "sonnet"));
+        // CLI が自分で切り替えた知らせ
+        let (events, _) = acp.on_line(
+            r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"config_option_update","configOptions":[{"id":"model","category":"model","type":"select","currentValue":"gpt-5","options":[{"value":"gpt-5","name":"GPT-5"}]}]}}}"#,
+        );
+        assert!(matches!(&events[0], AgentEvent::Models(m) if m.current == "gpt-5"));
+        assert_eq!(acp.models().unwrap().current, "gpt-5");
+    }
+
+    /// `configOptions` が無ければ、旧方式の `models` と `session/set_model`
+    #[test]
+    fn legacy_models_use_set_model() {
+        let (mut acp, events) = started(
+            r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}"#,
+            r#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s1","models":{"currentModelId":"a","availableModels":[{"modelId":"a","name":"A"},{"modelId":"b","name":"B"}]}}}"#,
+        );
+        assert!(
+            matches!(&events[0], AgentEvent::SessionStarted { model: Some(m), .. } if m == "A")
+        );
+        let line = parse(&acp.set_model("b")[0]);
+        assert_eq!(line["method"], "session/set_model");
+        assert_eq!(line["params"]["modelId"], "b");
+        let id = line["id"].as_u64().unwrap();
+        let (events, _) = acp.on_line(&format!(r#"{{"jsonrpc":"2.0","id":{id},"result":{{}}}}"#));
+        assert!(matches!(&events[0], AgentEvent::Models(m) if m.current == "b"));
+        // 選択肢が無い CLI
+        let (acp, _) = started(
+            r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}"#,
+            r#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s1"}}"#,
+        );
+        assert!(acp.models().is_none());
+    }
+
+    /// 認証の誤りなら `authMethods` を出し、`authenticate` が通ったら `session/new` を送り直す（v4.1.0 R-13）
+    #[test]
+    fn auth_methods_then_new_session_again() {
+        let mut acp = client();
+        acp.start();
+        acp.on_line(
+            r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"authMethods":[{"id":"oauth-personal","name":"Log in with Google"},{"id":"api-key"}]}}"#,
+        );
+        assert_eq!(acp.auth_methods().len(), 2);
+        let (events, _) = acp.on_line(
+            r#"{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"Authentication required"}}"#,
+        );
+        assert!(matches!(events[0], AgentEvent::AuthRequired(_)));
+        assert_eq!(
+            events[1],
+            AgentEvent::AuthMethods(vec![
+                AuthMethod {
+                    id: "oauth-personal".into(),
+                    name: "Log in with Google".into()
+                },
+                AuthMethod {
+                    id: "api-key".into(),
+                    name: "api-key".into()
+                }
+            ])
+        );
+        let line = parse(&acp.authenticate("oauth-personal")[0]);
+        assert_eq!(line["method"], "authenticate");
+        assert_eq!(line["params"]["methodId"], "oauth-personal");
+        let id = line["id"].as_u64().unwrap();
+        let (events, lines) =
+            acp.on_line(&format!(r#"{{"jsonrpc":"2.0","id":{id},"result":{{}}}}"#));
+        assert_eq!(events, [AgentEvent::Authenticated]);
+        assert_eq!(parse(&lines[0])["method"], "session/new");
     }
 }

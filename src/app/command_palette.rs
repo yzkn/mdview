@@ -249,14 +249,14 @@ impl App {
             column![
                 row![
                     text(if self.palette_keys {
-                        "打鍵の一覧"
+                        "ショートカットキーの一覧"
                     } else {
                         "コマンドパレット"
                     })
                     .size(12),
                     fluent::text_input(
                         if self.palette_keys {
-                            "名前か打鍵で絞り込む（例: 保存・Ctrl+K）"
+                            "名前かショートカットキーで絞り込む（例: 保存・Ctrl+K）"
                         } else {
                             "操作の名前で絞り込む（空白で区切ると、すべてを含むもの）"
                         },
@@ -276,7 +276,7 @@ impl App {
                 // **当てはまるものが無ければ、そう書く**（空の枠を残さない）。一覧は中身の高さに合わせる
                 if empty {
                     Element::from(
-                        text("当てはまる操作がありません（漢字の名前は、ひらがなでは引けません）")
+                        text("該当する操作がありません（漢字の名前は、ひらがなでは検索できません）")
                             .size(12),
                     )
                 } else {
@@ -290,7 +290,7 @@ impl App {
                 },
             ]
             .push(self.palette_keys.then(|| {
-                text("打鍵は 設定 → キー割り当て で変えられます。編集画面 › の行は参照用です。F1 か Esc で閉じる")
+                text("ショートカットキーは [設定] → [キー割り当て] で変更できます。「編集画面 ›」の行は参照用です。F1 か Esc で閉じる")
                     .size(11)
             }))
             .spacing(6),
@@ -320,7 +320,7 @@ mod tests {
         let bold = entry("編集 › 書式 › 太字", "Ctrl + B");
         assert!(matches(&bold, ""));
         assert!(matches(&bold, "太字"));
-        assert!(matches(&bold, "ctrl+b"), "打鍵でも探せる");
+        assert!(matches(&bold, "ctrl+b"), "ショートカットキーでも探せる");
         assert!(matches(&bold, "書式 太"), "語の順は問わない");
         assert!(!matches(&bold, "書式 斜体"));
         let palette = entry("表示 › プレビュー", "");

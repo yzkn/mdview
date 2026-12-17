@@ -61,7 +61,7 @@ impl SettingsPage {
             Self::File => "ファイル",
             Self::Assist => "編集補助",
             Self::Snippets => "スニペット",
-            Self::Compare => "比べる",
+            Self::Compare => "比較",
             Self::Slides => "スライド",
             Self::Mcp => "MCP",
             Self::Ai => "AI パネル",
@@ -235,6 +235,8 @@ pub enum SettingChange {
     AiWorkingDir(String),
     AiSendCtrlEnter(bool),
     AiRevokeConsent,
+    /// v4.1.0 の AI パネルの項目（質問先ごとの使う・場所・モデル、登録した CLI など）
+    Ai(super::ai::AiSetting),
     /// 窓の地（v2.4.0 R-05）
     WindowMaterial(settings::WindowMaterial),
     WindowBodyTint(bool),
@@ -406,7 +408,7 @@ fn open_default_apps(app: &mut App) -> std::io::Result<()> {
         app.launch_external(DEFAULT_APPS_URI)
     } else {
         Err(std::io::Error::other(
-            "この OS では、ファイルの「情報を見る」や設定アプリから関連付けを変えてください",
+            "この OS では、ファイルの「情報を見る」や設定アプリから関連付けを変更してください",
         ))
     }
 }
@@ -452,130 +454,134 @@ pub(super) fn setting_label(key: &str) -> Option<&'static str> {
         return Some(label);
     }
     Some(match key {
-        "window_position" => "起動時の位置の置き方",
+        "window_position" => "起動時の位置の指定方法",
         "window_x" => "起動時の位置 X",
         "window_y" => "起動時の位置 Y",
         "window_width" => "起動時の幅",
         "window_height" => "起動時の高さ",
         "always_on_top" => "常に最前面（起動時）",
         "editor_font" => "エディタのフォント名",
-        "editor_font_size" => "エディタの文字の大きさ",
+        "editor_font_size" => "エディタのフォントサイズ",
         "editor_line_spacing" => "行間（倍）",
         "tab_width" => "タブ幅",
-        "show_gremlins" => "見えないのに悪さをする文字を強調する",
+        "show_gremlins" => "見えない特殊文字を強調表示する",
         "soft_wrap" => "右端で折り返す",
-        "highlight_current_line" => "キャレットのある行を塗る",
-        "highlight_brackets" => "対応する括弧に枠を引く",
-        "change_marks" => "保存してある元から変えた行に、行番号の欄で印を出す",
+        "highlight_current_line" => "キャレットのある行を強調表示する",
+        "highlight_brackets" => "対応する括弧を枠で囲む",
+        "change_marks" => "保存後に変更した行を行番号の横に示す",
         "editor_syntax" => "見出し・強調・コード・リンクなどに色を付ける",
         "code_colors" => "Markdown 以外のファイルに言語ごとの色を付ける",
-        "code_color_limit_kb" => "色を付けるブロックの大きさの上限（KB）",
+        "code_color_limit_kb" => "色を付けるブロックのサイズの上限（KB）",
         "code_color_extensions" => "色を付ける拡張子",
         "search_match_color" => "検索の一致の色",
-        "search_current_color" => "検索のいまの一致の色",
-        "editor_ruler" => "桁の目盛り（ルーラー）を出す",
+        "search_current_color" => "検索の現在の一致の色",
+        "editor_ruler" => "ルーラーを表示する",
         "editor_guides" => "指定した桁に縦線を引く",
         "editor_guide_columns" => "縦線を引く桁",
-        "minimap" => "ミニマップを出す",
+        "minimap" => "ミニマップを表示する",
         "minimap_width" => "ミニマップの幅",
         "wysiwyg" => "WYSIWYG を使う",
-        "wysiwyg_limit_kb" => "WYSIWYG で開く文書の大きさの上限（KB）",
-        "wysiwyg_table_align" => "表のセルを直したら桁をそろえ直す（WYSIWYG）",
-        "list_marker" => "新しく書くリストの印",
+        "wysiwyg_limit_kb" => "WYSIWYG で開く文書のサイズの上限（KB）",
+        "wysiwyg_table_align" => "表のセルを編集したら列幅をそろえ直す（WYSIWYG）",
+        "list_marker" => "新しく書くリストの記号",
         "emphasis_marker" => "新しく書く強調（斜体）の記法",
         "strong_marker" => "新しく書く太字の記法",
-        "preview_font_size" => "プレビューの文字の大きさ",
-        "frontmatter_panel" => "frontmatter の欄を出す",
-        "html_tables" => "<table> を表として描く",
-        "html_elements" => "決まった HTML（<details>・<kbd> など）を描く",
-        "github_alerts" => "GitHub のアラートを色の付いた枠で描く",
-        "preview_jump" => "プレビューを押して、編集画面のその行へ飛ぶ",
-        "preview_jump_click" => "プレビューから飛ぶときの押し方",
-        "preview_follow_caret" => "キャレットを追って、プレビューを送る",
-        "figure_zoom" => "図・数式・画像を拡大して見る",
-        "figure_button" => "図の上に拡大のボタンを出す",
-        "figure_png_scale" => "図を写す PNG の倍率",
-        "code_copy_button" => "コードブロックの上にコピーのボタンを出す",
+        "preview_font_size" => "プレビューのフォントサイズ",
+        "frontmatter_panel" => "frontmatter の欄を表示する",
+        "html_tables" => "<table> を表として表示する",
+        "html_elements" => "一部の HTML（<details>・<kbd> など）を表示する",
+        "github_alerts" => "GitHub のアラートを色付きの枠で表示する",
+        "preview_jump" => "プレビューをクリックして、編集画面の該当行へ移動する",
+        "preview_jump_click" => "プレビューから移動するときの操作",
+        "preview_follow_caret" => "キャレットに合わせてプレビューをスクロールする",
+        "figure_zoom" => "図・数式・画像を拡大表示する",
+        "figure_button" => "図の上に拡大ボタンを表示する",
+        "figure_png_scale" => "図をコピーする PNG の倍率",
+        "code_copy_button" => "コードブロックの上にコピーボタンを表示する",
         "theme" => "配色（テーマ）",
         "sun_latitude" => "日の出・日の入りの緯度",
         "sun_longitude" => "日の出・日の入りの経度",
-        "sun_rise_offset" => "日の出からずらす分",
-        "sun_set_offset" => "日の入りからずらす分",
+        "sun_rise_offset" => "日の出からずらす時間（分）",
+        "sun_set_offset" => "日の入りからずらす時間（分）",
         "sun_day_theme" => "昼の配色",
         "sun_night_theme" => "夜の配色",
-        "window_material" => "窓の地",
-        "window_body_tint" => "本文の地を残す",
-        "look_os" => "OS に寄せた見た目にする",
+        "window_material" => "ウィンドウの背景",
+        "window_body_tint" => "本文の背景を残す",
+        "look_os" => "OS に合わせた外観にする",
         "bg_enabled" => "背景画像を使う",
         "bg_area" => "背景画像の表示範囲",
         "bg_fit" => "背景画像の表示方法",
         "bg_anchor" => "背景画像の配置",
-        "bg_scroll" => "背景画像を本文と一緒に動かす",
+        "bg_scroll" => "背景画像を本文と一緒にスクロールする",
         "bg_light_image" => "明るい配色の背景画像",
         "bg_light_opacity" => "明るい配色の背景画像の濃さ",
         "bg_light_blur" => "明るい配色の背景画像のぼかし",
         "bg_dark_image" => "暗い配色の背景画像",
         "bg_dark_opacity" => "暗い配色の背景画像の濃さ",
         "bg_dark_blur" => "暗い配色の背景画像のぼかし",
-        "title_format" => "窓の題名の書式",
+        "title_format" => "ウィンドウのタイトルの書式",
         "status_format" => "ステータスバーの書式",
-        "remember_urls" => "最近開いた URL を覚える",
-        "remote_images" => "画像も URL から取る",
-        "url_system_proxy" => "中継先（プロキシ）を OS に聞く",
-        "recent_limit" => "最近使ったファイルを覚える件数",
-        "remember_positions" => "ファイルごとにキャレット・スクロールの位置を覚える",
-        "positions_limit" => "位置を覚えるファイルの数",
+        "remember_urls" => "最近開いた URL を記録する",
+        "remote_images" => "画像も URL から取得する",
+        "url_system_proxy" => "プロキシの設定を OS から取得する",
+        "recent_limit" => "最近使ったファイルの記録件数",
+        "remember_positions" => "ファイルごとにキャレット・スクロールの位置を記録する",
+        "positions_limit" => "位置を記録するファイルの数",
         "large_file_mb" => "大きすぎるファイルの上限（MB）",
         "autosave_draft" => "異常終了に備えて、編集中の内容を退避する",
         "autosave" => "自動保存する",
         "autosave_seconds" => "自動保存までの秒数",
-        "watch_external" => "他のアプリで書き換えられたら知らせる",
-        "reload_unmodified" => "編集していなければ、確認せずに読み直す",
+        "watch_external" => "他のアプリで変更されたら通知する",
+        "reload_unmodified" => "編集していなければ、確認せずに再読み込みする",
         "continue_lists" => "Enter でリストと引用を続ける",
-        "line_copy" => "選んでいないときの切り取り・コピーを行ごとにする",
+        "line_copy" => "未選択時の切り取り・コピーを行単位にする",
         "auto_close" => "括弧・引用符を自動で閉じる",
         "table_format" => "表の整形を使う",
-        "paste_url_as_link" => "選んだ文字の上へ URL を貼ったらリンクにする",
-        "paste_images" => "画像を貼る・落とすと、ファイルに保存して入れる",
-        "image_markup" => "画像の書き方",
-        "image_folder" => "画像の置き場",
-        "toc_depth" => "目次に入れる見出しの深さ",
+        "paste_url_as_link" => "選択した文字列に URL を貼り付けたらリンクにする",
+        "paste_images" => "画像を貼り付け・ドロップすると、ファイルに保存して挿入する",
+        "image_markup" => "画像の記法",
+        "image_folder" => "画像の保存先",
+        "toc_depth" => "目次に含める見出しのレベル",
         "lint_enabled" => "Markdown を検査して、指摘を波線で示す",
-        "format_tables" => "整えるとき表の桁をそろえる",
-        "format_bullets" => "整えるときリストの印をそろえる",
-        "format_bullet" => "そろえるリストの印",
-        "format_emphasis" => "整えるとき強調と太字の記法をそろえる",
-        "lint_fix_menu" => "検査の直しをメニューから当てる",
-        "lint_fix_key" => "検査の直しをショートカットキーで当てる",
-        "lint_fix_save" => "保存するとき検査の直しを当てる",
-        "lint_fix_close" => "閉じるとき検査の直しを当てる",
-        "format_menu" => "Markdown を整えるをメニューから当てる",
-        "format_key" => "Markdown を整えるをショートカットキーで当てる",
-        "format_save" => "保存するとき Markdown を整える",
-        "format_close" => "閉じるとき Markdown を整える",
-        "marp_slides" => "Marp の文書をスライドに分けて見せる",
-        "marp_assist" => "Marp の指示を補う",
-        "marp_present_info" => "発表の画面にページ番号と経過時間を出す",
-        "marp_export_format" => "スライドを書き出すときの既定の形式",
-        "pptx_embed_fonts" => "PPTX に字体を埋め込む",
-        "diff_layout" => "比べる画面の出し方",
-        "diff_whitespace" => "比べるときの空白の扱い",
-        "diff_ignore_case" => "比べるとき大文字と小文字の違いを無視する",
-        "diff_ignore_eol" => "比べるとき改行コードの違いを無視する",
-        "patch_format" => "パッチを書き出す形式",
-        "diff_folder_ignore" => "フォルダーの比較で比べない名前",
-        "merge_markers" => "マージの衝突を記号で書く",
-        "diff_copy_confirm" => "フォルダーの比較からまとめて写す前に確かめる",
+        "format_tables" => "整形するとき表の列幅をそろえる",
+        "format_bullets" => "整形するときリストの記号をそろえる",
+        "format_bullet" => "そろえるリストの記号",
+        "format_emphasis" => "整形するとき強調と太字の記法をそろえる",
+        "lint_fix_menu" => "検査の修正をメニューから適用する",
+        "lint_fix_key" => "検査の修正をショートカットキーで適用する",
+        "lint_fix_save" => "保存するとき検査の修正を適用する",
+        "lint_fix_close" => "閉じるとき検査の修正を適用する",
+        "format_menu" => "Markdown の整形をメニューから適用する",
+        "format_key" => "Markdown の整形をショートカットキーで適用する",
+        "format_save" => "保存するとき Markdown を整形する",
+        "format_close" => "閉じるとき Markdown を整形する",
+        "marp_slides" => "Marp の文書をスライドに分けて表示する",
+        "marp_assist" => "Marp のディレクティブを補完する",
+        "marp_present_info" => "スライドショーにページ番号と経過時間を表示する",
+        "marp_export_format" => "スライドをエクスポートするときの既定の形式",
+        "pptx_embed_fonts" => "PPTX にフォントを埋め込む",
+        "diff_layout" => "比較画面の表示方法",
+        "diff_whitespace" => "比較するときの空白の扱い",
+        "diff_ignore_case" => "比較するとき大文字と小文字の違いを無視する",
+        "diff_ignore_eol" => "比較するとき改行コードの違いを無視する",
+        "patch_format" => "パッチの出力形式",
+        "diff_folder_ignore" => "フォルダーの比較で除外する名前",
+        "merge_markers" => "マージの競合をマーカーで書き込む",
+        "diff_copy_confirm" => "フォルダーの比較で一括コピーする前に確認する",
         "mcp_enabled" => "MCP サーバーを使う",
-        "mcp_headless" => "窓が開いていないときも MCP を受ける",
-        "mcp_http" => "MCP を手元の HTTP で受ける",
+        "mcp_headless" => "ウィンドウが開いていないときも MCP を受け付ける",
+        "mcp_http" => "MCP をローカルの HTTP で受け付ける",
         "mcp_http_port" => "MCP の HTTP のポート",
         "ai_panel_enabled" => "AI パネルを使う",
-        "ai_agent" => "AI パネルで使う CLI",
-        "ai_agent_path" => "CLI の実行ファイルの場所",
-        "ai_permission_mode" => "AI の道具を使う前の確認",
-        "ai_working_dir" => "CLI の作業フォルダ",
-        "ai_send_ctrl_enter" => "AI パネルは Ctrl+Enter で送る",
+        "ai_agent" => "AI パネルの既定の質問先",
+        "ai_agents" => "AI パネルで使う質問先",
+        "ai_agent_paths" => "質問先の CLI の実行ファイルの場所",
+        "ai_models" => "質問先のモデル",
+        "ai_share_recent" => "質問先を切り替えたときに直近のやりとりを添える",
+        "ai_copilot_offline" => "GitHub Copilot CLI でローカルのモデルだけを使う",
+        "ai_permission_mode" => "AI がツールを使う前の確認",
+        "ai_working_dir" => "CLI の作業フォルダー",
+        "ai_send_ctrl_enter" => "AI パネルは Ctrl+Enter で送信する",
         _ => return None,
     })
 }
@@ -810,7 +816,11 @@ pub(super) fn page_items(page: SettingsPage, settings: &Settings) -> Vec<&'stati
         SettingsPage::Ai => vec![
             "ai_panel_enabled",
             "ai_agent",
-            "ai_agent_path",
+            "ai_agents",
+            "ai_agent_paths",
+            "ai_models",
+            "ai_copilot_offline",
+            "ai_share_recent",
             "ai_permission_mode",
             "ai_working_dir",
             "ai_send_ctrl_enter",
@@ -877,7 +887,11 @@ pub(super) fn setting_change(key: &str, value: &str) -> Option<SettingChange> {
         "mcp_http_port" => SettingChange::McpHttpPort(value.to_owned()),
         "ai_panel_enabled" => SettingChange::AiEnabled(flag()?),
         "ai_agent" => SettingChange::AiAgent(crate::ai::AgentKind::from_key(value)?),
-        "ai_agent_path" => SettingChange::AiAgentPath(value.to_owned()),
+        "ai_agents" => SettingChange::Ai(super::ai::AiSetting::Agents(value.to_owned())),
+        "ai_agent_paths" => SettingChange::Ai(super::ai::AiSetting::Paths(value.to_owned())),
+        "ai_models" => SettingChange::Ai(super::ai::AiSetting::Models(value.to_owned())),
+        "ai_share_recent" => SettingChange::Ai(super::ai::AiSetting::ShareRecent(flag()?)),
+        "ai_copilot_offline" => SettingChange::Ai(super::ai::AiSetting::CopilotOffline(flag()?)),
         "ai_permission_mode" => {
             SettingChange::AiPermissionMode(crate::ai::PermissionMode::from_key(value)?)
         }
@@ -1054,7 +1068,7 @@ impl App {
                     }
                 } else {
                     self.notice = Some(notice::Notice::plain(
-                        "窓の位置がまだ分かりません。窓を少し動かしてからもう一度押してください"
+                        "ウィンドウの位置がまだ分かりません。ウィンドウを少し動かしてからもう一度押してください"
                             .to_owned(),
                     ));
                 }
@@ -1335,8 +1349,8 @@ impl App {
                 self.ai_agent_changed();
             }
             SettingChange::AiAgentPath(path) => {
-                if !path.contains('"') && !path.contains('\n') {
-                    self.settings.ai_agent_path = path;
+                let key = self.settings.ai_agent.clone();
+                if settings::ai_map_set(&mut self.settings.ai_agent_paths, &key, &path) {
                     self.ai_agent_changed();
                 }
             }
@@ -1350,6 +1364,7 @@ impl App {
             }
             SettingChange::AiSendCtrlEnter(on) => self.settings.ai_send_ctrl_enter = on,
             SettingChange::AiRevokeConsent => self.ai_revoke_consent(),
+            SettingChange::Ai(change) => self.apply_ai_setting(change),
             SettingChange::McpHttpPort(value) => {
                 if let Some(screen) = self.settings_screen.as_mut() {
                     screen.mcp_http_port.clone_from(&value);
@@ -1559,7 +1574,7 @@ impl App {
 
         let place = settings::settings_path()
             .map(|path| format!("設定ファイル: {}", path.display()))
-            .unwrap_or_else(|| "設定ファイルの置き場が分かりません（保存されません）".to_owned());
+            .unwrap_or_else(|| "設定ファイルの保存先が分かりません（保存されません）".to_owned());
 
         let page = container(
             column![
@@ -1580,7 +1595,7 @@ impl App {
                 .spacing(12)
                 .height(Length::Fill),
                 text(place).size(11),
-                note("変えたものはすぐに効き、自動で保存されます。"),
+                note("変更はすぐに反映され、自動で保存されます。"),
             ]
             .spacing(10),
         )
@@ -1599,7 +1614,7 @@ impl App {
             heading("起動時の位置"),
             with_reset(
                 line(
-                    "置き方",
+                    "指定方法",
                     fluent::pick_list(
                         WindowPlacement::ALL.to_vec(),
                         Some(s.window_placement),
@@ -1635,7 +1650,7 @@ impl App {
                     field(1, "Y"),
                     field(2, "幅"),
                     field(3, "高さ"),
-                    button(text("いまの窓を使う").size(12))
+                    button(text("現在のウィンドウを使用").size(12))
                         .padding([4, 10])
                         .on_press(Message::Setting(SettingChange::UseCurrentWindow)),
                 ]
@@ -1694,10 +1709,10 @@ impl App {
                     SettingChange::EditorFont(d.editor_font.clone())
                 ),
             ),
-            note("入れた名前のフォントが無いときは、OS が似たものを選びます（日本語の字形が変わることがあります）。"),
+            note("入力した名前のフォントがない場合は、OS が似たフォントを選びます（日本語の字形が変わることがあります）。"),
             with_reset(
                 line(
-                    "文字の大きさ",
+                    "フォントサイズ",
                     row![
                         fluent::slider(
                             settings::FONT_SIZE_MIN..=settings::FONT_SIZE_MAX,
@@ -1751,7 +1766,7 @@ impl App {
             ),
             with_reset(
                 toggle(
-                    "見えないのに悪さをする文字を強調する",
+                    "見えない特殊文字を強調表示する",
                     s.show_gremlins,
                     SettingChange::Gremlins
                 ),
@@ -1769,11 +1784,11 @@ impl App {
                 ),
                 differs(&s.soft_wrap, &d.soft_wrap, SettingChange::SoftWrap(d.soft_wrap)),
             ),
-            note("大きいファイルでは縦の位置の計算が重いため、設定を入れても折り返しません。"),
+            note("大きいファイルでは縦の位置の計算が重いため、設定がオンでも折り返しません。"),
             // 編集の手助け（v3.4.0 R-01・R-02・R-14）
             with_reset(
                 toggle(
-                    "キャレットのある行を塗る",
+                    "キャレットのある行を強調表示する",
                     s.highlight_current_line,
                     SettingChange::HighlightCurrentLine
                 ),
@@ -1785,7 +1800,7 @@ impl App {
             ),
             with_reset(
                 toggle(
-                    "対応する括弧に枠を引く",
+                    "対応する括弧を枠で囲む",
                     s.highlight_brackets,
                     SettingChange::HighlightBrackets
                 ),
@@ -1797,7 +1812,7 @@ impl App {
             ),
             with_reset(
                 toggle(
-                    "保存してある元から変えた行に、行番号の欄で印を出す",
+                    "保存後に変更した行を行番号の横に示す",
                     s.change_marks,
                     SettingChange::ChangeMarks
                 ),
@@ -1810,7 +1825,7 @@ impl App {
             // 列番号（v2.3.0 R-07）
             with_reset(
                 toggle(
-                    "編集画面の上に桁の目盛り（ルーラー）を出す",
+                    "編集画面の上にルーラーを表示する",
                     s.editor_ruler,
                     SettingChange::EditorRuler
                 ),
@@ -1871,7 +1886,7 @@ impl App {
             ),
             with_reset(
                 line(
-                    "色を付けるブロック（空行で区切った塊）の大きさの上限（KB。超えたら色無し）",
+                    "色を付けるブロック（空行で区切った塊）のサイズの上限（KB。超えたら色を付けない）",
                     fluent::field("64", &screen.code_color_limit)
                         .on_input(|v| Message::Setting(SettingChange::CodeColorLimit(v)))
                         .size(12)
@@ -1885,7 +1900,7 @@ impl App {
             ),
             with_reset(
                 line(
-                    "色を付ける拡張子（空なら知っているもの全部。`rs, py` や `conf=sh` のように）",
+                    "色を付ける拡張子（空なら対応するものすべて。`rs, py` や `conf=sh` のように指定）",
                     fluent::field("rs, py, conf=sh", &s.code_color_extensions)
                         .on_input(|v| Message::Setting(SettingChange::CodeColorExtensions(v)))
                         .size(12)
@@ -1914,7 +1929,7 @@ impl App {
             ),
             with_reset(
                 line(
-                    "いまの一致の色（比べる画面の違いの色と見分けにくければ変える）",
+                    "現在の一致の色（比較画面の相違点の色と見分けにくい場合に変更）",
                     fluent::field("#rrggbb", &s.search_current_color)
                         .on_input(|v| Message::Setting(SettingChange::SearchCurrentColor(v)))
                         .size(12)
@@ -1929,7 +1944,7 @@ impl App {
             heading("ミニマップ"),
             with_reset(
                 toggle(
-                    "縦のスクロールバーにミニマップを出す",
+                    "縦のスクロールバーにミニマップを表示する",
                     s.minimap,
                     SettingChange::Minimap
                 ),
@@ -1959,7 +1974,7 @@ impl App {
             heading("WYSIWYG"),
             with_reset(
                 toggle(
-                    "WYSIWYG を使う（表示 → WYSIWYG で、描いた文字の上で直す）",
+                    "WYSIWYG を使う（表示 → WYSIWYG で、表示された文字の上で編集する）",
                     s.wysiwyg,
                     SettingChange::Wysiwyg
                 ),
@@ -1967,7 +1982,7 @@ impl App {
             ),
             with_reset(
                 line(
-                    "入れる文書の大きさの上限（KB）",
+                    "対象にする文書のサイズの上限（KB）",
                     fluent::field("1024", &screen.wysiwyg_limit)
                         .on_input(|v| Message::Setting(SettingChange::WysiwygLimit(v)))
                         .size(12)
@@ -1981,7 +1996,7 @@ impl App {
             ),
             with_reset(
                 toggle(
-                    "表のセルを直したら、その表の桁をそろえ直す（切ると、触ったセルだけ書き換える）",
+                    "表のセルを編集したら、その表の列幅をそろえ直す（オフにすると、編集したセルだけを書き換える）",
                     s.wysiwyg_table_align,
                     SettingChange::WysiwygTableAlign
                 ),
@@ -1991,7 +2006,7 @@ impl App {
                     SettingChange::WysiwygTableAlign(d.wysiwyg_table_align)
                 ),
             ),
-            heading("新しく書くときの記法（元の書き方はできるだけ保つ）"),
+            heading("新しく書くときの記法（既存の記法はできるだけ保つ）"),
             with_reset(
                 line(
                     "太字",
@@ -2026,7 +2041,7 @@ impl App {
             ),
             with_reset(
                 line(
-                    "リストの印",
+                    "リストの記号",
                     fluent::pick_list(
                         settings::Marker::ALL.to_vec(),
                         Some(s.list_marker),
@@ -2040,9 +2055,9 @@ impl App {
                     SettingChange::ListMarker(d.list_marker)
                 ),
             ),
-            note("記法は「最初の書き方」が - ・ * ・ ** 、「もう一方」が * ・ _ ・ __ です（リストの印・強調・太字の順）。見出しは # で書きます。太字と強調は、編集画面の Ctrl+B・Ctrl+I でも同じ記法を使います。"),
+            note("記法は「最初の書き方」が - ・ * ・ ** 、「もう一方」が * ・ _ ・ __ です（リストの記号・強調・太字の順）。見出しは # で書きます。太字と強調は、編集画面の Ctrl+B・Ctrl+I でも同じ記法を使います。"),
             // v3.5.0 の手助け（表示）
-            self.aid_section(screen, "表示の手助け", &super::aid_settings_view::EDITOR_KEYS),
+            self.aid_section(screen, "表示の補助", &super::aid_settings_view::EDITOR_KEYS),
         ]
         .spacing(10)
         .into()
@@ -2055,7 +2070,7 @@ impl App {
             heading("文字"),
             with_reset(
                 line(
-                    "文字の大きさ",
+                    "フォントサイズ",
                     row![
                         fluent::slider(
                             settings::FONT_SIZE_MIN..=settings::FONT_SIZE_MAX,
@@ -2073,12 +2088,12 @@ impl App {
                     SettingChange::PreviewFontSize(d.preview_font_size)
                 ),
             ),
-            note("プレビューのフォントは変えられません。PDF 出力と同じ測り方を保つためです。"),
+            note("プレビューのフォントは変更できません。PDF 出力と同じレイアウトを保つためです。"),
             // frontmatter の欄（v2.6.0 R-03）
             heading("frontmatter"),
             with_reset(
                 toggle(
-                    "プレビューと WYSIWYG の頭に frontmatter の欄を出す（欄を出している間は、本文では frontmatter を描かない）",
+                    "プレビューと WYSIWYG の先頭に frontmatter の欄を表示する（欄を表示している間は、本文に frontmatter を表示しない）",
                     s.frontmatter_panel,
                     SettingChange::FrontmatterPanel
                 ),
@@ -2092,7 +2107,7 @@ impl App {
             heading("HTML の表"),
             with_reset(
                 toggle(
-                    "<table> を表として描く（WYSIWYG ではセルの上で直せる。ほかの HTML は原文のまま）",
+                    "<table> を表として表示する（WYSIWYG ではセルの上で編集できる。ほかの HTML は原文のまま）",
                     s.html_tables,
                     SettingChange::HtmlTables
                 ),
@@ -2105,7 +2120,7 @@ impl App {
             // 決まった HTML（v2.9.0 R-03）
             with_reset(
                 toggle(
-                    "<details>・<kbd>・<sup>・<sub>・<mark>・<br>・<ins>・<del>・<s>・<abbr> を描く（ほかの HTML は原文のまま）",
+                    "<details>・<kbd>・<sup>・<sub>・<mark>・<br>・<ins>・<del>・<s>・<abbr> を表示する（ほかの HTML は原文のまま）",
                     s.html_elements,
                     SettingChange::HtmlElements
                 ),
@@ -2118,7 +2133,7 @@ impl App {
             // GitHub のアラート（v3 R-08）
             with_reset(
                 toggle(
-                    "GitHub のアラート（> [!NOTE]・[!TIP]・[!IMPORTANT]・[!WARNING]・[!CAUTION]）を色の付いた枠で描く",
+                    "GitHub のアラート（> [!NOTE]・[!TIP]・[!IMPORTANT]・[!WARNING]・[!CAUTION]）を色付きの枠で表示する",
                     s.github_alerts,
                     SettingChange::GithubAlerts
                 ),
@@ -2129,10 +2144,10 @@ impl App {
                 ),
             ),
             // プレビューから編集の行へ（v2.4.0 R-03）
-            heading("編集画面との行き来"),
+            heading("編集画面との連動"),
             with_reset(
                 toggle(
-                    "プレビューを押して、編集画面のその行へ飛ぶ",
+                    "プレビューをクリックして、編集画面の該当行へ移動する",
                     s.preview_jump,
                     SettingChange::PreviewJump
                 ),
@@ -2144,7 +2159,7 @@ impl App {
             ),
             with_reset(
                 line(
-                    "押し方",
+                    "操作",
                     fluent::pick_list(
                         settings::JumpClick::ALL.to_vec(),
                         Some(s.preview_jump_click),
@@ -2158,10 +2173,10 @@ impl App {
                     SettingChange::PreviewJumpClick(d.preview_jump_click)
                 ),
             ),
-            note("押して引くのは今までどおり文字の選択です。リンクの上ではリンクを開きます。プレビューだけのときは編集画面に切り替えて飛びます。"),
+            note("ドラッグはこれまでどおり文字の選択です。リンクの上ではリンクを開きます。プレビューだけの表示では、編集画面に切り替えて移動します。"),
             with_reset(
                 toggle(
-                    "キャレットを追って、プレビューを送る",
+                    "キャレットに合わせてプレビューをスクロールする",
                     s.preview_follow_caret,
                     SettingChange::PreviewFollowCaret
                 ),
@@ -2171,12 +2186,12 @@ impl App {
                     SettingChange::PreviewFollowCaret(d.preview_follow_caret)
                 ),
             ),
-            note("分割表示でスクロール同期を入れているとき、キャレットのある段落がプレビューで見えるように送ります。"),
+            note("分割表示でスクロール同期がオンのとき、キャレットのある段落がプレビューで見えるようにスクロールします。"),
             // 図の拡大（v2.4.0 R-04）
-            heading("図を拡大して見る"),
+            heading("図の拡大表示"),
             with_reset(
                 toggle(
-                    "図・数式・画像を拡大して見る（ダブルクリック）",
+                    "図・数式・画像を拡大表示する（ダブルクリック）",
                     s.figure_zoom,
                     SettingChange::FigureZoom
                 ),
@@ -2188,7 +2203,7 @@ impl App {
             ),
             with_reset(
                 toggle(
-                    "図の上にポインタを置くと、拡大のボタンを出す",
+                    "図の上にポインターを置くと、拡大ボタンを表示する",
                     s.figure_button,
                     SettingChange::FigureButton
                 ),
@@ -2200,7 +2215,7 @@ impl App {
             ),
             with_reset(
                 line(
-                    "写す PNG の倍率（図・数式）",
+                    "コピーする PNG の倍率（図・数式）",
                     fluent::pick_list(
                         (1..=settings::FIGURE_SCALE_MAX).collect::<Vec<u8>>(),
                         Some(s.figure_png_scale),
@@ -2214,12 +2229,12 @@ impl App {
                     SettingChange::FigurePngScale(d.figure_png_scale)
                 ),
             ),
-            note("拡大の画面では、ホイールで拡大・縮小、引いて動かせます。PNG のコピー・保存は、図と数式はこの倍率で描き直し、画像は元の大きさのまま写します。"),
+            note("拡大表示の画面では、ホイールで拡大・縮小、ドラッグで移動できます。PNG のコピー・保存では、図と数式はこの倍率で描画し直し、画像は元のサイズのままコピーします。"),
             // コードブロックのコピー（v2.4.0 R-04 b）
             heading("コードブロック"),
             with_reset(
                 toggle(
-                    "コードブロックの上にポインタを置くと、コピーのボタンを出す",
+                    "コードブロックの上にポインターを置くと、コピーボタンを表示する",
                     s.code_copy_button,
                     SettingChange::CodeCopyButton
                 ),
@@ -2229,7 +2244,7 @@ impl App {
                     SettingChange::CodeCopyButton(d.code_copy_button)
                 ),
             ),
-            note("押すと、前後の ``` の行を除いたコードを文字として写します。"),
+            note("クリックすると、前後の ``` の行を除いたコードを文字としてコピーします。"),
         ]
         .spacing(10)
         .into()
@@ -2259,10 +2274,10 @@ impl App {
             // 日の出・日の入りに合わせるとき（v2.3.0 R-06）
             self.sun_section(screen),
             // 窓の地（v2.4.0 R-05。Fluent Design の透明感）
-            heading("窓の地（透明感）"),
+            heading("ウィンドウの背景（透明感）"),
             with_reset(
                 line(
-                    "窓の地",
+                    "ウィンドウの背景",
                     fluent::pick_list(
                         settings::WindowMaterial::ALL.to_vec(),
                         Some(self.settings.window_material),
@@ -2278,7 +2293,7 @@ impl App {
             ),
             with_reset(
                 toggle(
-                    "本文の地を残す（編集画面とプレビューを読みやすく）",
+                    "本文の背景を残す（編集画面とプレビューを読みやすくする）",
                     self.settings.window_body_tint,
                     SettingChange::WindowBodyTint
                 ),
@@ -2291,7 +2306,7 @@ impl App {
             // OS に寄せた見た目（v3 R-07）
             with_reset(
                 toggle(
-                    "OS に寄せた見た目にする（字体・角・影・強調色・ボタンの並び。切るとこのアプリ独自の見た目。字体の切り替えは再起動で効く）",
+                    "OS に合わせた外観にする（フォント・角・影・強調色・ボタンの並び。オフにするとこのアプリ独自の外観。フォントの切り替えは再起動後に反映）",
                     self.settings.look_os,
                     SettingChange::LookOs
                 ),
@@ -2302,17 +2317,17 @@ impl App {
                 ),
             ),
             note(if cfg!(windows) {
-                "Mica 風は、デスクトップの壁紙をぼかして窓の地に敷きます（後ろの窓は透けません）。背景画像を敷いた所は背景画像が先です。"
+                "Mica 風は、デスクトップの壁紙をぼかしてウィンドウの背景にします（後ろのウィンドウは透けません）。背景画像を設定した場所では背景画像を優先します。"
             } else {
-                "Mica 風は Windows だけで効きます。この OS では不透明のままです。"
+                "Mica 風は Windows でだけ有効です。この OS では不透明のままです。"
             }),
             self.mica_error_note(),
             // 背景画像（v2.4.0 R-01）
             self.backdrop_section(),
-            heading("窓の題名とステータスバー"),
+            heading("ウィンドウのタイトルとステータスバー"),
             with_reset(
                 line(
-                    "窓の題名",
+                    "ウィンドウのタイトル",
                     fluent::field(settings::DEFAULT_TITLE_FORMAT, &self.settings.title_format)
                         .on_input(|v| Message::Setting(SettingChange::TitleFormat(v)))
                         .size(12)
@@ -2343,7 +2358,7 @@ impl App {
             ),
             note(super::template::HELP),
             note(
-                "{encoding} の所は押すと文字コードを選べます。書式から外すと押す所も無くなります。"
+                "{encoding} の部分をクリックすると文字コードを選べます。書式から外すと、クリックする場所もなくなります。"
             ),
         ]
         .spacing(10);
@@ -2362,7 +2377,7 @@ impl App {
             heading("最近使ったファイル"),
             with_reset(
                 line(
-                    "覚える件数",
+                    "記録件数",
                     row![
                         fluent::slider(1.0..=settings::RECENT_LIMIT_MAX as f32, recent, |v| {
                             Message::Setting(SettingChange::RecentLimit(v.round() as usize))
@@ -2378,14 +2393,14 @@ impl App {
                     SettingChange::RecentLimit(d.recent_limit)
                 ),
             ),
-            button(text("一覧を消す").size(12))
+            button(text("一覧をクリア").size(12))
                 .padding([4, 10])
                 .on_press_maybe((!s.recent.is_empty()).then_some(Message::ClearRecent)),
             // ファイルごとの位置（v3 R-10）
-            heading("開き直したときの位置"),
+            heading("再度開いたときの位置"),
             with_reset(
                 toggle(
-                    "ファイルごとにキャレット・選択・スクロールの位置を覚え、開き直したときに戻す",
+                    "ファイルごとにキャレット・選択・スクロールの位置を記録し、開き直したときに復元する",
                     s.remember_positions,
                     SettingChange::RememberPositions
                 ),
@@ -2397,7 +2412,7 @@ impl App {
             ),
             with_reset(
                 line(
-                    "覚えるファイルの数",
+                    "記録するファイルの数",
                     row![
                         fluent::slider(
                             1.0..=settings::POSITIONS_LIMIT_MAX as f32,
@@ -2458,7 +2473,7 @@ impl App {
             ),
             with_reset(
                 line(
-                    "編集が止まってから（秒）",
+                    "編集が止まってからの秒数",
                     fluent::field("30", &screen.autosave_seconds)
                         .on_input(|v| Message::Setting(SettingChange::AutosaveSeconds(v)))
                         .size(12)
@@ -2474,7 +2489,7 @@ impl App {
             heading("URL を開く"),
             with_reset(
                 toggle(
-                    "最近開いた URL を覚える",
+                    "最近開いた URL を記録する",
                     s.remember_urls,
                     SettingChange::RememberUrls
                 ),
@@ -2485,8 +2500,8 @@ impl App {
                 ),
             ),
             row![
-                text(format!("覚えている URL: {} 件", s.recent_urls.len())).size(12),
-                button(text("消す").size(11))
+                text(format!("記録している URL: {} 件", s.recent_urls.len())).size(12),
+                button(text("クリア").size(11))
                     .padding([2, 10])
                     .on_press_maybe(
                         (!s.recent_urls.is_empty())
@@ -2497,7 +2512,7 @@ impl App {
             .align_y(iced::Alignment::Center),
             with_reset(
                 toggle(
-                    "画像も URL から取る（URL から開いた文書の画像と、http:// https:// の画像）",
+                    "画像も URL から取得する（URL から開いた文書の画像と、http:// https:// の画像）",
                     s.remote_images,
                     SettingChange::RemoteImages
                 ),
@@ -2509,7 +2524,7 @@ impl App {
             ),
             with_reset(
                 toggle(
-                    "中継先（プロキシ）を OS に聞く（Windows・macOS は自動構成スクリプトも OS と同じ。Linux は GNOME の手動の設定）",
+                    "プロキシの設定を OS から取得する（Windows・macOS は自動構成スクリプトも OS と同じ。Linux は GNOME の手動の設定）",
                     s.url_system_proxy,
                     SettingChange::UrlSystemProxy
                 ),
@@ -2519,11 +2534,11 @@ impl App {
                     SettingChange::UrlSystemProxy(d.url_system_proxy)
                 ),
             ),
-            note("ファイル → URL を開く…（Ctrl+Shift+L）で、URL の Markdown を読み取り専用で開きます。GitHub・GitLab・gist の画面の URL は中身の URL に読み替えます。画像を URL から取るのを入れると、ローカルの文書でも http:// https:// の画像を取りに行きます（業務の文書では外へ通信が出ることに気をつけてください）。"),
-            heading("外での変更"),
+            note("[ファイル] → [URL を開く…]（Ctrl+Shift+L）で、URL の Markdown を読み取り専用で開きます。GitHub・GitLab・gist の画面の URL は、ファイル本体の URL に読み替えます。「画像も URL から取得する」をオンにすると、ローカルの文書でも http:// https:// の画像を取得します（業務の文書では外部への通信が発生することに注意してください）。"),
+            heading("外部での変更"),
             with_reset(
                 toggle(
-                    "他のアプリで書き換えられたら知らせる",
+                    "他のアプリで変更されたら通知する",
                     s.watch_external,
                     SettingChange::WatchExternal
                 ),
@@ -2535,7 +2550,7 @@ impl App {
             ),
             with_reset(
                 toggle(
-                    "編集していなければ、確認せずに読み直す",
+                    "編集していなければ、確認せずに再読み込みする",
                     s.reload_unmodified,
                     SettingChange::ReloadUnmodified
                 ),
@@ -2552,7 +2567,7 @@ impl App {
             note("Windows では、インストール時に「プログラムから開く」へこのアプリを登録できます。"),
             // v3.5.0 の手助け（保存）
             self.aid_section(screen, "保存とロック", &super::aid_settings_view::FILE_KEYS),
-            note("ロックは、Windows ではほかのアプリが開けないようにします。macOS・Linux は同じ仕組みを使うアプリだけを止めます。ローカル履歴は設定のフォルダーの history に置きます。"),
+            note("ロックすると、Windows ではほかのアプリがファイルを開けなくなります。macOS・Linux では、同じ仕組みを使うアプリだけを止めます。ローカル履歴は設定フォルダーの history に保存します。"),
         ]
         .spacing(10)
         .into()
@@ -2618,7 +2633,7 @@ impl App {
             heading("日の出・日の入り"),
             field("緯度（北が＋）", 0),
             field("経度（東が＋）", 1),
-            note("既定は東京（35.6895, 139.6917）。ネットにはつながず計算で求めます（誤差 1〜2 分）。"),
+            note("既定は東京（35.6895, 139.6917）。ネットワークには接続せず、計算で求めます（誤差 1〜2 分）。"),
             field("日の出をずらす（分。＋で遅く）", 2),
             field("日の入りをずらす（分。＋で遅く）", 3),
             with_reset(
@@ -2642,9 +2657,9 @@ impl App {
                 reset_change("sun_night_theme", s),
             ),
             note(if day {
-                "いまは明るい時間です。"
+                "現在は明るい時間です。"
             } else {
-                "いまは暗い時間です。"
+                "現在は暗い時間です。"
             }),
             text(shown).size(11),
         ]
@@ -2660,7 +2675,7 @@ impl App {
             heading("プレビュー"),
             with_reset(
                 toggle(
-                    "Marp の文書をスライドに分けて見せる",
+                    "Marp の文書をスライドに分けて表示する",
                     s.marp_slides,
                     SettingChange::MarpSlides
                 ),
@@ -2670,11 +2685,11 @@ impl App {
                     SettingChange::MarpSlides(d.marp_slides)
                 ),
             ),
-            note("文書の頭の frontmatter（--- で挟んだ所）に marp: true があると、--- ごとに 1 枚のスライドの枠で見せます。テーマは default・gaia・uncover に近いもので描きます（Marp と同じ見た目にはなりません）。切ると、普通の Markdown として見せます。"),
-            heading("指示を補う"),
+            note("文書の先頭の frontmatter（--- で挟んだ部分）に marp: true があると、--- ごとに 1 枚のスライドの枠で表示します。テーマは default・gaia・uncover に近いもので表示します（Marp と同じ外観にはなりません）。オフにすると、通常の Markdown として表示します。"),
+            heading("ディレクティブの補完"),
             with_reset(
                 toggle(
-                    "Marp の指示を補う（候補を出す・検査する）",
+                    "Marp のディレクティブを補完する（候補の表示・検査）",
                     s.marp_assist,
                     SettingChange::MarpAssist
                 ),
@@ -2684,10 +2699,10 @@ impl App {
                     SettingChange::MarpAssist(d.marp_assist)
                 ),
             ),
-            heading("発表"),
+            heading("スライドショー"),
             with_reset(
                 toggle(
-                    "発表の画面にページ番号と経過時間を出す",
+                    "スライドショーにページ番号と経過時間を表示する",
                     s.marp_present_info,
                     SettingChange::MarpPresentInfo
                 ),
@@ -2697,10 +2712,10 @@ impl App {
                     SettingChange::MarpPresentInfo(d.marp_present_info)
                 ),
             ),
-            heading("書き出し"),
+            heading("エクスポート"),
             with_reset(
                 line(
-                    "スライドを書き出すときの既定の形式",
+                    "スライドをエクスポートするときの既定の形式",
                     fluent::pick_list(
                         settings::SlideExport::ALL.to_vec(),
                         Some(s.marp_export_format),
@@ -2717,7 +2732,7 @@ impl App {
             // 字体の埋め込み（v2.8.0 R-04）
             with_reset(
                 toggle(
-                    "PPTX に字体を埋め込む（使った字だけ。同梱フォントの無い PC でも同じ字体で出る）",
+                    "PPTX にフォントを埋め込む（使った文字だけ。同梱フォントの無い PC でも同じフォントで表示）",
                     s.pptx_embed_fonts,
                     SettingChange::PptxEmbedFonts
                 ),
@@ -2727,9 +2742,9 @@ impl App {
                     SettingChange::PptxEmbedFonts(d.pptx_embed_fonts)
                 ),
             ),
-            note("ファイル → スライドを書き出す… はこの形式で書き出します。PDF・HTML・PPTX に出力… でも、Marp の文書はスライドとして書き出します。PPTX は見出し・段落・リスト・表を PowerPoint で文字を直せる形にします（図・数式・画像は画像。発表者のメモはノートに入ります）。埋め込んだ字体は使った字だけなので、PowerPoint で新しく打った字は別の字体で出ることがあります。"),
-            note("表示 → 発表（F5）で、キャレットのあるスライドから全画面で 1 枚ずつ見せます。→ ↓ PageDown Space Enter・押す・ホイールで次へ、← ↑ PageUp BackSpace・右の押下で前へ、Home・End で最初と最後、Esc で終わります。"),
-            note("frontmatter の中と <!-- の後ろで打つと、指示の名前と値の候補を出します（↑↓ で選び、Enter か Tab で入れ、Esc で閉じる）。知らないテーマ・読めない値・名前の打ち間違い・見つからない背景の画像は、Markdown の検査と同じ所（波線と一覧）に出します。"),
+            note("[ファイル] → [スライドをエクスポート…] はこの形式でエクスポートします。[PDF・HTML・PPTX に出力…] でも、Marp の文書はスライドとして出力します。PPTX では、見出し・段落・リスト・表を PowerPoint で文字を編集できる形式にします（図・数式・画像は画像。発表者のメモはノートに入ります）。埋め込んだフォントは使った文字だけなので、PowerPoint で新しく入力した文字は別のフォントで表示されることがあります。"),
+            note("[表示] → [スライドショー]（F5）で、キャレットのあるスライドから全画面で 1 枚ずつ表示します。→ ↓ PageDown Space Enter・クリック・ホイールで次へ、← ↑ PageUp BackSpace・右クリックで前へ、Home・End で最初と最後、Esc で終了します。"),
+            note("frontmatter の中と <!-- の後ろで入力すると、ディレクティブの名前と値の候補を表示します（↑↓ で選択し、Enter か Tab で挿入、Esc で閉じる）。不明なテーマ・解釈できない値・名前の入力ミス・見つからない背景画像は、Markdown の検査と同じ場所（波線と一覧）に表示します。"),
         ]
         .spacing(10)
         .into()
@@ -2740,10 +2755,10 @@ impl App {
         let s = &self.settings;
         let d = Settings::default();
         column![
-            heading("出し方"),
+            heading("表示方法"),
             with_reset(
                 line(
-                    "出し方",
+                    "表示方法",
                     fluent::pick_list(
                         settings::DiffLayout::ALL.to_vec(),
                         Some(s.diff_layout),
@@ -2801,7 +2816,7 @@ impl App {
             heading("パッチ"),
             with_reset(
                 line(
-                    "書き出す形式",
+                    "出力形式",
                     fluent::pick_list(
                         settings::PatchFormat::ALL.to_vec(),
                         Some(s.patch_format),
@@ -2819,7 +2834,7 @@ impl App {
             heading("フォルダーの比較"),
             with_reset(
                 line(
-                    "比べない名前（, で区切る。* が使える）",
+                    "除外する名前（, で区切る。* を使用可）",
                     fluent::field(".git, node_modules, target", &s.diff_folder_ignore)
                         .on_input(|v| Message::Setting(SettingChange::DiffFolderIgnore(v)))
                         .size(12)
@@ -2834,7 +2849,7 @@ impl App {
             heading("3 つのファイルのマージ"),
             with_reset(
                 toggle(
-                    "衝突を結果にも記号（<<<<<<< ======= >>>>>>>）で書く（切ると、3 面の印だけ）",
+                    "競合を結果にもマーカー（<<<<<<< ======= >>>>>>>）で書き込む（オフにすると、3 面の強調表示だけ）",
                     s.merge_markers,
                     SettingChange::MergeMarkers
                 ),
@@ -2846,7 +2861,7 @@ impl App {
             ),
             with_reset(
                 toggle(
-                    "フォルダーの比較からまとめて写す前に、作る・上書きする・消すものを見せて確かめる",
+                    "フォルダーの比較で一括コピーする前に、作成・上書き・削除するファイルを表示して確認する",
                     s.diff_copy_confirm,
                     SettingChange::DiffCopyConfirm
                 ),
@@ -2881,7 +2896,7 @@ impl App {
             // 選ばずに行ごと（v3 R-17）
             with_reset(
                 toggle(
-                    "選んでいないときの切り取り・コピーを行ごとにし、行ごとに写したものは行の頭に貼る",
+                    "未選択時の切り取り・コピーを行単位にし、行単位でコピーしたものは行頭に貼り付ける",
                     s.line_copy,
                     SettingChange::LineCopy
                 ),
@@ -2890,7 +2905,7 @@ impl App {
             // 括弧・引用符を自動で閉じる（v3.4.0 R-06）
             with_reset(
                 toggle(
-                    "括弧・引用符を打ったら閉じを足す（選んでいれば囲む）",
+                    "括弧・引用符を入力したら閉じ側を補う（選択中は囲む）",
                     s.auto_close,
                     SettingChange::AutoClose
                 ),
@@ -2908,7 +2923,7 @@ impl App {
             heading("貼り付け"),
             with_reset(
                 toggle(
-                    "選んだ文字の上へ URL を貼ったらリンクにする",
+                    "選択した文字列に URL を貼り付けたらリンクにする",
                     s.paste_url_as_link,
                     SettingChange::PasteUrl
                 ),
@@ -2920,7 +2935,7 @@ impl App {
             ),
             with_reset(
                 toggle(
-                    "画像を貼る・落とすと、ファイルに保存して画像を入れる",
+                    "画像を貼り付け・ドロップすると、ファイルに保存して挿入する",
                     s.paste_images,
                     SettingChange::PasteImages
                 ),
@@ -2932,7 +2947,7 @@ impl App {
             ),
             with_reset(
                 line(
-                    "画像の書き方",
+                    "画像の記法",
                     fluent::pick_list(ImageMarkup::ALL.to_vec(), Some(s.image_markup), |m| {
                         Message::Setting(SettingChange::ImageMarkup(m))
                     })
@@ -2946,7 +2961,7 @@ impl App {
             ),
             with_reset(
                 line(
-                    "画像の置き場（文書からの相対）",
+                    "画像の保存先（文書からの相対パス）",
                     fluent::field("images", &s.image_folder)
                         .on_input(|v| Message::Setting(SettingChange::ImageFolder(v)))
                         .size(12)
@@ -2962,7 +2977,7 @@ impl App {
             heading("目次"),
             with_reset(
                 line(
-                    "目次に入れる見出しの深さ",
+                    "目次に含める見出しのレベル",
                     fluent::pick_list(
                         (1..=crate::edit::toc::MAX_DEPTH).collect::<Vec<u8>>(),
                         Some(s.toc_depth),
@@ -2976,12 +2991,12 @@ impl App {
                     SettingChange::TocDepth(d.toc_depth)
                 ),
             ),
-            note("編集メニューの「目次を入れる」で <!-- TOC --> と <!-- /TOC --> の間に目次を入れます。保存のたびに作り直し、番号を振った見出しも振り直します。"),
+            note("編集メニューの「目次を挿入」で、<!-- TOC --> と <!-- /TOC --> の間に目次を挿入します。保存のたびに目次を更新し、番号を付けた見出しも振り直します。"),
             // Markdown の検査（v2.3.0 R-11）
             heading("Markdown の検査"),
             with_reset(
                 toggle(
-                    "検査して、指摘を波線で示す（一覧は 表示 → Markdown の検査の一覧）",
+                    "検査して、指摘を波線で示す（一覧は 表示 → Markdown の検査結果）",
                     s.lint_enabled,
                     SettingChange::LintEnabled
                 ),
@@ -2995,7 +3010,7 @@ impl App {
             // フォーマッター（v2.5.0 R-03）
             self.tidy_section(),
             // v3.5.0 の手助け（打鍵・貼り付け）
-            self.aid_section(screen, "打鍵と貼り付けの手助け", &super::aid_settings_view::ASSIST_KEYS),
+            self.aid_section(screen, "入力と貼り付けの補助", &super::aid_settings_view::ASSIST_KEYS),
         ]
         .spacing(10)
         .into()
@@ -3016,11 +3031,11 @@ impl App {
         };
         let bullets: Vec<char> = vec!['-', '*', '+'];
         column![
-            heading("Markdown を整える（フォーマッター）"),
-            note("検査で直せる指摘をまとめて直し、次のものをそろえます。コードブロックの中は触りません。"),
-            check("表の桁をそろえる", "format_tables", s.format_tables, d.format_tables),
+            heading("Markdown の整形（フォーマッター）"),
+            note("検査で修正できる指摘をまとめて修正し、次のものをそろえます。コードブロックの中は変更しません。"),
+            check("表の列幅をそろえる", "format_tables", s.format_tables, d.format_tables),
             row![
-                check("リストの印をそろえる", "format_bullets", s.format_bullets, d.format_bullets),
+                check("リストの記号をそろえる", "format_bullets", s.format_bullets, d.format_bullets),
                 fluent::pick_list(bullets, Some(s.format_bullet), |c| {
                     Message::Setting(SettingChange::FormatBullet(c))
                 })
@@ -3034,8 +3049,8 @@ impl App {
                 s.format_emphasis,
                 d.format_emphasis
             ),
-            heading("当てるとき"),
-            text("検査の直し").size(12),
+            heading("適用するタイミング"),
+            text("検査の修正").size(12),
             row![
                 check("メニュー", "lint_fix_menu", s.lint_fix_menu, d.lint_fix_menu),
                 check("ショートカットキー", "lint_fix_key", s.lint_fix_key, d.lint_fix_key),
@@ -3043,7 +3058,7 @@ impl App {
                 check("閉じるとき", "lint_fix_close", s.lint_fix_close, d.lint_fix_close),
             ]
             .spacing(12),
-            text("Markdown を整える").size(12),
+            text("Markdown を整形").size(12),
             row![
                 check("メニュー", "format_menu", s.format_menu, d.format_menu),
                 check("ショートカットキー（Ctrl+Alt+F）", "format_key", s.format_key, d.format_key),
@@ -3051,7 +3066,7 @@ impl App {
                 check("閉じるとき", "format_close", s.format_close, d.format_close),
             ]
             .spacing(12),
-            note("保存するときは、自分で保存したときだけ当てます（自動保存では当てません）。閉じるときに当てて変わったら、保存してから閉じます（保存先のある文書だけ）。当てた変更は取り消しで戻せます。"),
+            note("保存するときは、自分で保存したときだけ適用します（自動保存では適用しません）。閉じるときに適用して変わったら、保存してから閉じます（保存先のある文書だけ）。適用した変更は「元に戻す」で取り消せます。"),
         ]
         .spacing(8)
         .into()
@@ -3060,7 +3075,7 @@ impl App {
     fn keys_page<'a>(&'a self, screen: &'a SettingsScreen) -> Element<'a, Message> {
         let conflicts = self.keymap.conflicts();
         let mut list = column![row![
-            note("操作の打鍵を変えられます。「変更」を押してから、割り当てたい打鍵を押してください。"),
+            note("操作のショートカットキーを変更できます。[変更] を押してから、割り当てたいショートカットキーを押してください。"),
             iced::widget::Space::new().width(Length::Fill),
             button(text("すべて既定に戻す").size(12))
                 .padding([4, 10])
@@ -3074,7 +3089,7 @@ impl App {
         }
         if !conflicts.is_empty() {
             list = list.push(note(
-                "⚠ 同じ打鍵が複数の操作に割り当たっています。押すと、上にあるほうが動きます。",
+                "⚠ 同じショートカットキーが複数の操作に割り当てられています。押すと、上にある操作が実行されます。",
             ));
         }
         list.into()
@@ -3098,7 +3113,7 @@ impl App {
                 .iter()
                 .any(|(_, commands)| commands.contains(&command));
             let current = if screen.capturing == Some(command) {
-                "打鍵を押してください（Esc でやめる）".to_owned()
+                "キーを押してください（Esc でキャンセル）".to_owned()
             } else if chords.is_empty() {
                 "（なし）".to_owned()
             } else {
@@ -3113,7 +3128,7 @@ impl App {
                 button(text("変更").size(11))
                     .padding([2, 8])
                     .on_press(Message::Setting(SettingChange::CaptureKey(command))),
-                button(text("外す").size(11))
+                button(text("解除").size(11))
                     .padding([2, 8])
                     .on_press_maybe(
                         (!chords.is_empty())
@@ -3185,10 +3200,10 @@ impl App {
             }
         }
         if found == 0 {
-            list = list.push(note("合う設定はありません。"));
+            list = list.push(note("該当する設定はありません。"));
         }
         column![
-            note("項目の名前・設定ファイルの鍵・いまの値・打鍵で探します。押すと、その分類を開きます。"),
+            note("項目の名前・設定ファイルのキー・現在の値・ショートカットキーで検索します。クリックすると、その分類を開きます。"),
             list,
         ]
         .spacing(8)

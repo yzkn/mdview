@@ -38,7 +38,7 @@ fn reason(panic: &Box<dyn std::any::Any + Send>) -> String {
     if let Some(text) = panic.downcast_ref::<String>() {
         return text.clone();
     }
-    "理由を取れませんでした".to_owned()
+    "理由を取得できませんでした".to_owned()
 }
 
 #[cfg(test)]
@@ -72,7 +72,7 @@ mod tests {
     fn an_unknown_payload_still_says_something() {
         let error =
             catch("出力", || std::panic::panic_any(42_u8)).expect_err("落ちたのに成功になっている");
-        assert!(error.contains("理由を取れませんでした"), "{error}");
+        assert!(error.contains("理由を取得できませんでした"), "{error}");
     }
 
     /// **呼び出し側は生き続ける。** 落ちたあとも次の仕事ができる

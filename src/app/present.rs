@@ -28,7 +28,7 @@ impl App {
         }
         let Some(deck) = &self.deck else {
             self.notice = Some(super::notice::Notice::plain(
-                "発表できるのは Marp の文書（frontmatter に marp: true）を、スライドに分けて見せているときです"
+                "スライドショーを使えるのは、Marp の文書（frontmatter に marp: true）をスライドに分けて表示しているときです"
                     .to_owned(),
             ));
             return Task::none();

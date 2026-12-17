@@ -74,7 +74,7 @@ impl Positions {
 
     /// 書く（失敗しても致命ではないので、理由だけ返す）
     pub fn save(&self) -> Result<(), String> {
-        let path = Self::path().ok_or_else(|| "置き場が分からない".to_owned())?;
+        let path = Self::path().ok_or_else(|| "保存先が分からない".to_owned())?;
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         }

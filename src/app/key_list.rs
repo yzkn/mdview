@@ -15,15 +15,15 @@ use crate::render::Message;
 /// 編集画面で直に効く打鍵（キー割り当てでは変えられないもの）
 const DIRECT: [(&str, &str); 9] = [
     ("編集画面 › 矩形選択", "Alt + ドラッグ"),
-    ("編集画面 › 語を選ぶ", "ダブルクリック"),
-    ("編集画面 › 行を選ぶ", "3 回クリック"),
+    ("編集画面 › 単語を選択", "ダブルクリック"),
+    ("編集画面 › 行を選択", "3 回クリック"),
     ("編集画面 › リンクを開く", "Ctrl + クリック"),
-    ("編集画面 › 語を選択に足す", "Ctrl + ダブルクリック"),
+    ("編集画面 › 単語を選択範囲に追加", "Ctrl + ダブルクリック"),
     ("編集画面 › 追加のキャレット・矩形を解く", "Esc"),
-    ("編集画面 › 語ごとに動く", "Ctrl + ← / →"),
-    ("編集画面 › 語ごとに消す", "Ctrl + BackSpace / Delete"),
+    ("編集画面 › 単語単位で移動", "Ctrl + ← / →"),
+    ("編集画面 › 単語単位で削除", "Ctrl + BackSpace / Delete"),
     (
-        "編集画面 › 字下げ・戻す（選んでいるとき）",
+        "編集画面 › インデント・インデント解除（選択中）",
         "Tab / Shift + Tab",
     ),
 ];
@@ -43,7 +43,7 @@ impl App {
             if accel.is_empty() || out.iter().any(|entry| entry.accel == accel) {
                 continue;
             }
-            let title = format!("打鍵だけ › {}", command.label());
+            let title = format!("ショートカットキーのみ › {}", command.label());
             extra.push(Entry {
                 key: title.clone(),
                 title,
@@ -109,7 +109,7 @@ mod tests {
         // 直に効く打鍵は参照用（押せない）で最後
         let direct = entries
             .iter()
-            .find(|e| e.title.contains("語を選択に足す"))
+            .find(|e| e.title.contains("単語を選択範囲に追加"))
             .unwrap();
         assert!(direct.reference && !direct.enabled && direct.accel.contains("Ctrl"));
         assert!(entries.last().unwrap().reference);
@@ -124,7 +124,7 @@ mod tests {
             .unwrap();
         assert!(
             save.accel.contains("Alt"),
-            "変えた打鍵が出ない: {}",
+            "変えたショートカットキーが出ない: {}",
             save.accel
         );
     }

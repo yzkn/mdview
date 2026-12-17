@@ -21,9 +21,9 @@ pub fn prepare(path: &Path, monitor: (u32, u32)) -> Result<Loaded, String> {
     let image = image::ImageReader::open(path)
         .map_err(|error| format!("壁紙を開けません（{}）: {error}", path.display()))?
         .with_guessed_format()
-        .map_err(|error| format!("壁紙を読めません: {error}"))?
+        .map_err(|error| format!("壁紙を読み込めません: {error}"))?
         .decode()
-        .map_err(|error| format!("壁紙を読めません: {error}"))?;
+        .map_err(|error| format!("壁紙を読み込めません: {error}"))?;
     let width = (monitor.0 / SHRINK).max(1);
     let height = (monitor.1 / SHRINK).max(1);
     let covered = image.resize_to_fill(width, height, image::imageops::FilterType::Triangle);

@@ -185,7 +185,7 @@ impl App {
             // ヘルプの前にウインドウメニュー（macOS の作法）
             if heading == Menu::Help {
                 menus.push((
-                    "ウインドウ".to_owned(),
+                    "ウィンドウ".to_owned(),
                     vec![
                         Node::Predefined(Predefined::Minimize),
                         Node::Predefined(Predefined::Zoom),
@@ -297,7 +297,7 @@ mod tests {
                 "表示",
                 "移動",
                 "プラグイン",
-                "ウインドウ",
+                "ウィンドウ",
                 "ヘルプ"
             ]
         );

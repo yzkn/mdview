@@ -120,7 +120,7 @@ const PANEL_MAX: usize = 100;
 /// スクリプトが渡したパネルの JSON を読む。**ボタンは同じプラグインの操作だけ**を指せる
 fn parse_panel(json: &str, plugin: usize, catalog: &Catalog) -> Result<Panel, String> {
     let value: serde_json::Value =
-        serde_json::from_str(json).map_err(|_| "showPanel の中身を読めません".to_owned())?;
+        serde_json::from_str(json).map_err(|_| "showPanel の内容を解釈できません".to_owned())?;
     let title = value["title"].as_str().unwrap_or("").trim().to_owned();
     let Some(list) = value["items"].as_array() else {
         return Err("showPanel には items（部品の並び）を渡します".to_owned());
@@ -145,7 +145,7 @@ fn parse_panel(json: &str, plugin: usize, catalog: &Catalog) -> Result<Panel, St
             }
             other => {
                 return Err(format!(
-                    "パネルの部品 {other} は使えません（text・button・separator）"
+                    "パネルの要素 {other} は使えません（text・button・separator）"
                 ))
             }
         }
@@ -184,7 +184,7 @@ fn read_process(plugin: &def::Plugin, process: &def::Process) -> Result<ScriptIn
         def::Program::Bundled(path) => (
             path.display().to_string(),
             std::fs::read(path)
-                .map_err(|error| format!("{} を読めません（{error}）", path.display()))?,
+                .map_err(|error| format!("{} を読み込めません（{error}）", path.display()))?,
         ),
         def::Program::OnPath(name) => (name.clone(), Vec::new()),
     };
@@ -237,7 +237,7 @@ pub fn read_script(plugin: &def::Plugin) -> Result<ScriptInfo, String> {
         .as_ref()
         .ok_or_else(|| format!("{} にはスクリプトがありません", plugin.manifest.id))?;
     let bytes = std::fs::read(path)
-        .map_err(|error| format!("{} を読めません（{error}）", path.display()))?;
+        .map_err(|error| format!("{} を読み込めません（{error}）", path.display()))?;
     let bytes = bytes
         .strip_prefix(b"\xEF\xBB\xBF")
         .unwrap_or(&bytes)
@@ -324,21 +324,21 @@ impl Plugins {
             let source = &catalog.plugins[owner.plugin].manifest.id;
             let Some(chord) = Chord::parse(&binding.key) else {
                 key_problems.push(format!(
-                    "{source}: 打鍵「{}」の書き方が読めません（Ctrl+Alt+S のように書きます）",
+                    "{source}: ショートカットキー「{}」の書式を解釈できません（Ctrl+Alt+S のように書きます）",
                     binding.key
                 ));
                 continue;
             };
             if !chord.is_shortcut_candidate() {
                 key_problems.push(format!(
-                    "{source}: 打鍵「{}」は文字の入力になるので割り当てられません（Ctrl・Alt・F キーと組み合わせます）",
+                    "{source}: ショートカットキー「{}」は文字の入力になるので割り当てられません（Ctrl・Alt・F キーと組み合わせます）",
                     binding.key
                 ));
                 continue;
             }
             if let Some((_, other)) = chords.iter().find(|(c, _)| *c == chord) {
                 key_problems.push(format!(
-                    "{source}: 打鍵「{}」は {} が先に使っています",
+                    "{source}: ショートカットキー「{}」は {} が先に使っています",
                     binding.key, catalog.commands[*other].id
                 ));
                 continue;
@@ -388,7 +388,7 @@ impl Plugins {
             if let Some(builtin) = keymap.lookup(chord) {
                 let owner = &self.catalog.commands[*command];
                 out.push(format!(
-                    "{}: 打鍵「{}」は組み込みの「{}」に割り当たっているので使いません",
+                    "{}: ショートカットキー「{}」は組み込みの「{}」に割り当てられているため使いません",
                     self.catalog.plugins[owner.plugin].manifest.id,
                     chord.label(),
                     builtin.label()
@@ -470,7 +470,7 @@ impl Plugins {
                 } else if self.catalog.plugins.is_empty() {
                     "有効なプラグインはありません".to_owned()
                 } else {
-                    "操作を足すプラグインはありません".to_owned()
+                    "操作を追加するプラグインはありません".to_owned()
                 },
             ));
         }
@@ -501,16 +501,12 @@ impl Plugins {
             PluginMessage::OpenFolder,
             'O',
         ));
-        out.push(plain(
-            "プラグインを読み込み直す",
-            PluginMessage::Reload,
-            'R',
-        ));
+        out.push(plain("プラグインを再読み込み", PluginMessage::Reload, 'R'));
         // コードブロックを描くのに許可が要るもの（操作を動かさずに許す）
         for index in &self.untrusted {
             let name = &self.catalog.plugins[*index].manifest.name;
             out.push(Item::Action {
-                label: format!("「{name}」のスクリプトを許可する…"),
+                label: format!("「{name}」のスクリプトを許可…"),
                 accel: String::new(),
                 message: Message::Plugin(PluginMessage::Trust(*index)),
                 enabled: true,
@@ -520,11 +516,11 @@ impl Plugins {
                 tooltip: None,
             });
         }
-        out.push(plain("スクリプトのログを見る", PluginMessage::ShowLog, 'L'));
+        out.push(plain("スクリプトのログを表示", PluginMessage::ShowLog, 'L'));
         let count = self.problems(keymap).len();
         if count > 0 {
             out.push(plain(
-                &format!("読み込みの問題を見る（{count} 件）"),
+                &format!("読み込みの問題を表示（{count} 件）"),
                 PluginMessage::ShowProblems,
                 'E',
             ));
@@ -653,7 +649,7 @@ impl App {
             PluginMessage::OpenFolder => {
                 let Some(dir) = self.plugins.dir.clone() else {
                     self.notice = Some(notice::Notice::plain(
-                        "プラグインの置き場が決められません（設定のフォルダが取れません）",
+                        "プラグインの保存先を決められません（設定のフォルダーを取得できません）",
                     ));
                     return Task::none();
                 };
@@ -705,16 +701,16 @@ impl App {
                 let problems = self.plugins.problems(&self.keymap).len();
                 if announce {
                     self.notice = Some(notice::Notice::plain(if problems == 0 {
-                        format!("プラグインを読み込み直しました（{counts}）")
+                        format!("プラグインを再読み込みしました（{counts}）")
                     } else {
                         format!(
-                            "プラグインを読み込み直しました（{counts}。問題 {problems} 件は「プラグイン › 読み込みの問題を見る」）"
+                            "プラグインを再読み込みしました（{counts}。問題 {problems} 件は「プラグイン › 読み込みの問題を表示」）"
                         )
                     }));
                 } else if problems > 0 && self.notice.is_none() {
                     // 起動時は問題があるときだけ（ほかの知らせを上書きしない）
                     self.notice = Some(notice::Notice::plain(format!(
-                        "プラグインの読み込みで問題が {problems} 件ありました（「プラグイン › 読み込みの問題を見る」）"
+                        "プラグインの読み込みで問題が {problems} 件ありました（「プラグイン › 読み込みの問題を表示」）"
                     )));
                 }
             }
@@ -824,8 +820,9 @@ impl App {
     /// スクリプトを動かす糸を起こしておく（起こせなければ理由）
     fn ensure_host(&mut self) -> Result<plugin_script::Host, String> {
         if self.plugin_host.is_none() {
-            let host = plugin_script::Host::start()
-                .map_err(|error| format!("スクリプトを動かす糸を起こせません（{error}）"))?;
+            let host = plugin_script::Host::start().map_err(|error| {
+                format!("スクリプトを実行するスレッドを起動できません（{error}）")
+            })?;
             self.plugin_host = Some(host);
         }
         Ok(self.plugin_host.clone().expect("上で入れた"))
@@ -854,11 +851,11 @@ impl App {
                         untrusted.push(block.plugin);
                     }
                     Err(format!(
-                        "プラグイン「{name}」のスクリプトを許可すると描けます（プラグイン › 「{name}」のスクリプトを許可する…）"
+                        "プラグイン「{name}」のスクリプトを許可すると描画できます（プラグイン › 「{name}」のスクリプトを許可…）"
                     ))
                 }
                 Some(Err(error)) => Err(error),
-                None => Err(format!("プラグイン「{name}」のスクリプトを読めません")),
+                None => Err(format!("プラグイン「{name}」のスクリプトを読み込めません")),
             };
             table.insert(block.language.clone(), entry);
         }
@@ -879,11 +876,11 @@ impl App {
             languages,
             std::sync::Arc::new(move |language: &str, code: &str| {
                 let info = table.get(language).cloned().unwrap_or_else(|| {
-                    Err(format!("言語 {language} を描くプラグインがありません"))
+                    Err(format!("言語 {language} を描画するプラグインがありません"))
                 })?;
                 let host = host
                     .as_ref()
-                    .ok_or_else(|| "スクリプトを動かす糸がありません".to_owned())?;
+                    .ok_or_else(|| "スクリプトを実行するスレッドがありません".to_owned())?;
                 let (reply, answer) = std::sync::mpsc::channel();
                 host.submit(plugin_script::Job {
                     key: info.key,
@@ -903,13 +900,13 @@ impl App {
                 // **描画のワーカーで待つ**（画面の糸ではない）。止まらないスクリプトで待ち続けない
                 let outcome = answer
                     .recv_timeout(std::time::Duration::from_secs(10))
-                    .map_err(|_| "10 秒で描き終わりませんでした".to_owned())?;
+                    .map_err(|_| "10 秒以内に描画が終わりませんでした".to_owned())?;
                 if let Some(error) = outcome.error {
                     return Err(error);
                 }
                 outcome
                     .value
-                    .ok_or_else(|| "描く関数が SVG を返しませんでした".to_owned())
+                    .ok_or_else(|| "描画する関数が SVG を返しませんでした".to_owned())
             }),
         );
     }
@@ -1028,7 +1025,7 @@ impl App {
         Task::perform(
             async move {
                 answer.await.unwrap_or_else(|_| Outcome {
-                    error: Some("スクリプトを動かす糸が止まりました".to_owned()),
+                    error: Some("スクリプトを実行するスレッドが停止しました".to_owned()),
                     ..Outcome::default()
                 })
             },
@@ -1094,7 +1091,7 @@ impl App {
         } else if !edits.is_empty() {
             if self.plugin_stamp() != stamp {
                 messages.push(format!(
-                    "「{}」の間に文書が変わったので、変更は当てませんでした",
+                    "「{}」の実行中に文書が変更されたため、変更は適用しませんでした",
                     command.title
                 ));
             } else {
@@ -1190,7 +1187,7 @@ impl App {
         confirm: &'a PluginConfirm,
     ) -> Element<'a, Message> {
         let permissions = if confirm.permissions.is_empty() {
-            "許可: なし（知らせを出すことだけができます）".to_owned()
+            "許可: なし（通知の表示だけができます）".to_owned()
         } else {
             format!(
                 "許可: {}",
@@ -1205,17 +1202,17 @@ impl App {
         // **別のプロセスは何でもできる**ことを隠さない（アプリの許可は、アプリが渡す文書の範囲にしか効かない）
         let (heading, body, footer) = match &confirm.process {
             Some(spec) => (
-                format!("プラグイン「{}」のプログラムを起こしますか", confirm.plugin),
+                format!("プラグイン「{}」のプログラムを起動しますか?", confirm.plugin),
                 format!(
-                    "「{}」を別のプロセスとして起こします。このプログラムはパソコンの上で自由に動けます（ファイル・ネットワーク・ほかのプログラムにも触れられます）。作った人を信頼できるときだけ許可してください。",
+                    "「{}」を別のプロセスとして起動します。このプログラムはコンピューター上で自由に動作できます（ファイル・ネットワーク・ほかのプログラムにもアクセスできます）。作成者を信頼できる場合だけ許可してください。",
                     spec.label()
                 ),
-                "許すと、起こし方かプログラムが変わるまでは聞きません。",
+                "許可すると、起動方法かプログラムが変わるまでは確認しません。",
             ),
             None => (
-                format!("プラグイン「{}」のスクリプトを動かしますか", confirm.plugin),
-                "スクリプトはこのアプリの中で動きます。ファイル・ネットワーク・ほかのプログラムには触れません。".to_owned(),
-                "許すと、スクリプトか許可が変わるまでは聞きません。",
+                format!("プラグイン「{}」のスクリプトを実行しますか?", confirm.plugin),
+                "スクリプトはこのアプリの中で動作します。ファイル・ネットワーク・ほかのプログラムにはアクセスしません。".to_owned(),
+                "許可すると、スクリプトか許可が変わるまでは確認しません。",
             ),
         };
         let card = container(
@@ -1226,7 +1223,7 @@ impl App {
                 text(footer).size(11),
                 row![
                     container(text("")).width(Length::Fill),
-                    button(text("許可する").size(13))
+                    button(text("許可").size(13))
                         .padding([6, 16])
                         .style(fluent::accent)
                         .on_press(Message::Plugin(PluginMessage::Answer(true))),
@@ -2077,7 +2074,11 @@ mod tests {
             "太字が勝つ"
         );
         assert_eq!(plugins.accel(&keymap, 0), "Ctrl + Alt + K");
-        assert_eq!(plugins.accel(&keymap, 1), "", "負けている打鍵は併記しない");
+        assert_eq!(
+            plugins.accel(&keymap, 1),
+            "",
+            "負けているショートカットキーは併記しない"
+        );
         let problems = plugins.problems(&keymap);
         assert_eq!(problems.len(), 4, "{problems:?}");
         assert!(problems.iter().any(|p| p.contains("太字")));
@@ -2147,7 +2148,7 @@ mod tests {
         assert!(app
             .notice
             .as_ref()
-            .is_some_and(|n| n.text.contains("読み込み直しました（1 個")));
+            .is_some_and(|n| n.text.contains("再読み込みしました（1 個")));
     }
 
     /// 操作を押すとスニペットとして入る（選んでいた文字は `${selection}` に）。配色とスニペットが引ける

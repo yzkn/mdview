@@ -596,7 +596,7 @@ impl App {
                     return Task::none();
                 }
                 self.notice = Some(super::notice::Notice::plain(
-                    "比べる 1 つ目（左）のファイルを選んでください".to_owned(),
+                    "比較する 1 つ目（左）のファイルを選択してください".to_owned(),
                 ));
                 return self
                     .ask_for_compare(in_app)
@@ -610,7 +610,7 @@ impl App {
                     return Task::none();
                 };
                 self.notice = Some(super::notice::Notice::plain(
-                    "比べる 2 つ目（右）のファイルを選んでください".to_owned(),
+                    "比較する 2 つ目（右）のファイルを選択してください".to_owned(),
                 ));
                 return self.ask_for_compare(in_app).map(move |path| {
                     Message::Diff(DiffMessage::PickedRight {
@@ -660,7 +660,7 @@ impl App {
                 }
                 let Some(path) = self.meta.path.clone() else {
                     self.notice = Some(super::notice::Notice::plain(
-                        "まだ保存していない文書は、保存してある元と比べられません".to_owned(),
+                        "まだ保存していない文書は、保存済みの内容と比較できません".to_owned(),
                     ));
                     return Task::none();
                 };
@@ -1259,8 +1259,8 @@ impl App {
         }
         self.notice = Some(super::notice::Notice::plain(
             match std::fs::write(path, patch) {
-                Ok(()) => format!("パッチを書き出しました: {}", path.display()),
-                Err(error) => format!("パッチを書き出せません: {error}"),
+                Ok(()) => format!("パッチを保存しました: {}", path.display()),
+                Err(error) => format!("パッチを保存できません: {error}"),
             },
         ));
     }
@@ -1321,17 +1321,17 @@ impl App {
         if result.failed.is_empty() {
             self.results = None;
             self.notice = Some(super::notice::Notice::plain(format!(
-                "パッチを当てました（{total} か所）"
+                "パッチを適用しました（{total} か所）"
             )));
             return;
         }
         self.notice = Some(super::notice::Notice::plain(format!(
-            "パッチの {} か所のうち {} か所は合わないので当てていません（下の一覧）",
+            "パッチの {} か所のうち {} か所は一致しないため適用していません（下の一覧）",
             total,
             result.failed.len()
         )));
         self.results = Some(super::navigation::Results {
-            title: "当てられなかった部分".to_owned(),
+            title: "適用できなかった部分".to_owned(),
             items: result
                 .failed
                 .iter()
@@ -1349,7 +1349,7 @@ impl App {
         &'a self,
         files: &'a [crate::diff::patch::FilePatch],
     ) -> Element<'a, Message> {
-        let mut line = row![text("どのファイルの部分を当てますか").size(12)]
+        let mut line = row![text("どのファイルの部分を適用しますか?").size(12)]
             .spacing(8)
             .align_y(iced::Alignment::Center);
         for (index, file) in files.iter().enumerate() {
@@ -1362,7 +1362,7 @@ impl App {
             );
         }
         line.push(
-            button(text("取り消し").size(12))
+            button(text("元に戻す").size(12))
                 .padding([2, 8])
                 .style(button::secondary)
                 .on_press(Message::Diff(DiffMessage::ChoosePatch(None))),
@@ -1397,7 +1397,7 @@ impl App {
         // 読むだけの面で書き換えようとしたら、その面の言葉で知らせる
         if read_only && self.notice.is_some() {
             self.notice = Some(super::notice::Notice::plain(
-                "左右の面は読むだけです。結果の面で直してください".to_owned(),
+                "左右の面は読み取り専用です。結果の面で編集してください".to_owned(),
             ));
         } else if self.notice.is_none() {
             self.notice = notice;
@@ -1441,7 +1441,7 @@ impl App {
         // **読み取り専用の知らせを、1 列の面の言葉に変える**（「表示 → 読み取り専用」は外せない）
         if self.notice.is_some() {
             self.notice = Some(super::notice::Notice::plain(
-                "1 列の表示は読むだけです。書き換えるときは、左右に並べる表示に切り替えてください"
+                "1 列の表示は読み取り専用です。書き換えるときは、左右に並べる表示に切り替えてください"
                     .to_owned(),
             ));
         } else {
@@ -1684,7 +1684,7 @@ impl App {
         };
         if !screen.can_save(side) {
             self.notice = Some(super::notice::Notice::plain(
-                "保存してある元（左）は保存できません。右へ写してから右を保存してください"
+                "保存してある元（左）は保存できません。右へコピーしてから右を保存してください"
                     .to_owned(),
             ));
             return Task::none();
@@ -1757,15 +1757,15 @@ impl App {
     /// diff の画面。
     pub(super) fn diff_view<'a>(&'a self, screen: &'a DiffScreen) -> Element<'a, Message> {
         let summary = if screen.computing {
-            "比べています…".to_owned()
+            "比較しています…".to_owned()
         } else if screen.diff.is_identical() {
-            "違いはありません".to_owned()
+            "相違点はありません".to_owned()
         } else {
-            format!("違い {} か所", screen.diff.change_count())
+            format!("相違点 {} か所", screen.diff.change_count())
         };
         let mut notes = vec![summary];
         if screen.diff.approximate {
-            notes.push("大きい文書のため、最短でない差分を出しています".to_owned());
+            notes.push("大きい文書のため、最短ではない差分を表示しています".to_owned());
         }
         let (left_meta, right_meta) = (
             pane_meta(screen, Side::Left, &self.meta),
@@ -1794,21 +1794,21 @@ impl App {
             None => String::new(),
         };
         let header = row![
-            text("比べる").size(15),
+            text("比較").size(15),
             text(notes.join("　")).size(12).width(Length::Fill),
             text(position).size(12),
-            small("▲ 前の違い", any.then_some(DiffMessage::Previous)),
-            small("▼ 次の違い", any.then_some(DiffMessage::Next)),
+            small("▲ 前の相違点", any.then_some(DiffMessage::Previous)),
+            small("▼ 次の相違点", any.then_some(DiffMessage::Next)),
             small(
-                "右へ写す →",
+                "右へコピー →",
                 chosen.then_some(DiffMessage::CopyTo(Side::Right))
             ),
             small(
-                "← 左へ写す",
+                "← 左へコピー",
                 chosen.then_some(DiffMessage::CopyTo(Side::Left))
             ),
-            small("⇄ 左右を入れ替える", Some(DiffMessage::Swap)),
-            small("パッチを作る…", any.then_some(DiffMessage::MakePatch)),
+            small("⇄ 左右を入れ替え", Some(DiffMessage::Swap)),
+            small("パッチを作成…", any.then_some(DiffMessage::MakePatch)),
             button(text("閉じる").size(12))
                 .padding([4, 12])
                 .on_press(Message::Diff(DiffMessage::Close)),
@@ -1830,7 +1830,7 @@ impl App {
         };
         let options = row![
             layout_button("左右に並べる", DiffLayout::SideBySide),
-            layout_button("1 列に混ぜる", DiffLayout::Unified),
+            layout_button("1 列に統合", DiffLayout::Unified),
             layout_button("プレビュー", DiffLayout::Preview),
             fluent::pick_list(
                 crate::io::settings::DiffWhitespace::ALL.to_vec(),
@@ -1880,7 +1880,7 @@ impl App {
             .match_colors(self.match_colors())
             .display(self.tab_width(), false, false, false);
             let titles = format!(
-                "- {}　+ {}（読むだけ）",
+                "- {}　+ {}（読み取り専用）",
                 screen.left.title, screen.right.title
             );
             return body
@@ -1951,7 +1951,7 @@ impl App {
         .base_dir(meta.base_dir())
         .block_marks(&screen.preview_marks[i]);
         column![
-            container(text(format!("{}（読むだけ）", pane.title)).size(12)).padding([2, 4]),
+            container(text(format!("{}（読み取り専用）", pane.title)).size(12)).padding([2, 4]),
             container(view).width(Length::Fill).height(Length::Fill),
         ]
         .width(Length::FillPortion(1))
@@ -2033,7 +2033,7 @@ fn pane_meta<'a>(screen: &'a DiffScreen, side: Side, main: &'a DocumentMeta) -> 
 fn lossy_notice(file: &LoadedFile) -> Option<super::notice::Notice> {
     file.lossy.then(|| {
         super::notice::Notice::plain(format!(
-            "{} を {} として読めない部分がありました",
+            "{} を {} として読み込めない部分がありました",
             file.path.display(),
             file.format.encoding.label()
         ))
@@ -2228,7 +2228,11 @@ mod tests {
         assert!(!app.meta.dirty);
         let screen = app.diff_screen.as_ref().unwrap();
         assert!(screen.left.doc.as_ref().unwrap().meta.dirty);
-        assert_eq!(screen.focus, Side::Left, "触った面に打鍵が移る");
+        assert_eq!(
+            screen.focus,
+            Side::Left,
+            "触った面にショートカットキーが移る"
+        );
         // 比べ直してある（b→B と、足した c）
         assert_eq!(screen.diff.change_count(), 1);
         assert!(!screen.stale);
@@ -2485,7 +2489,7 @@ mod tests {
         assert!(app
             .notice
             .as_ref()
-            .is_some_and(|n| n.text.contains("読むだけ")));
+            .is_some_and(|n| n.text.contains("読み取り専用")));
         // 左右に戻すと 1 列の面は捨てる
         let _ = app.update(Message::Setting(super::super::SettingChange::DiffLayout(
             crate::io::settings::DiffLayout::SideBySide,

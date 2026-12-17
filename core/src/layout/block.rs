@@ -327,7 +327,7 @@ pub fn layout_figure_editor(
     if has_previous {
         requests.push(previous.clone());
     }
-    let unsupported = || "この種類の図は描けません".to_owned();
+    let unsupported = || "この種類の図は描画できません".to_owned();
     let current_state = if drawable(body) {
         state(&current)
     } else {
@@ -2386,7 +2386,7 @@ fn main() {}
     fn the_figure_editor_opens_below_the_figure() {
         let figure = figure_editor(MERMAID, MERMAID_BODY, vec![(MERMAID_BODY, done())]);
         let placement = figure.laid.embed.expect("絵");
-        let editor = figure.laid.editor.expect("小窓");
+        let editor = figure.laid.editor.expect("小ウィンドウ");
         assert!(editor.top >= placement.top + placement.height);
         assert_eq!(editor.count, 1);
         assert_eq!(figure.laid.lines[editor.first].text(), "graph TD; A-->B");

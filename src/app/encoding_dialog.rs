@@ -91,7 +91,7 @@ impl App {
         dialog: &'a EncodingDialog,
     ) -> Element<'a, Message> {
         let current = format!(
-            "いまの形式: {}",
+            "現在の形式: {}",
             super::status::encoding_of(&self.meta.format)
         );
         let endings = row(LineEnding::ALL.map(|ending| {

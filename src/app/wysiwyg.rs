@@ -35,7 +35,7 @@ impl App {
         }
         self.mode = crate::render::ViewMode::Split;
         self.notice = Some(super::notice::Notice::plain(format!(
-            "この文書は WYSIWYG で直せないので、分割の表示に戻しました（{} KB まで。テキストとして読む文書は対象外）",
+            "この文書は WYSIWYG で編集できないため、分割表示に戻しました（{} KB まで。テキストとして開いた文書は対象外）",
             self.settings.wysiwyg_limit_kb
         )));
     }

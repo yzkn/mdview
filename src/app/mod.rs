@@ -117,6 +117,7 @@ mod tidy;
 mod url_open;
 // AI パネル（v4.0.0）
 pub mod ai;
+mod ai_view;
 // 一般的なエディタに揃える編集の手助け（v3.4.0）
 pub mod aids;
 // 設定画面の v3.5.0 の手助けの項目
@@ -837,7 +838,7 @@ fn export_picker(meta: &DocumentMeta, format: Format) -> picker::Picker {
 
 /// 読み取り専用のときに書き換えようとしたら出す（v2.1.3）。
 const READ_ONLY_NOTICE: &str =
-    "読み取り専用です。書き換えるには 表示 → 読み取り専用 を外してください";
+    "読み取り専用です。書き換えるには [表示] → [読み取り専用] をオフにしてください";
 
 /// 画面に出すアプリの名前。
 ///
@@ -954,7 +955,7 @@ fn closes_menu(message: &Message) -> bool {
                 ai::AiMessage::Output(..)
                     | ai::AiMessage::LoginOutput(..)
                     | ai::AiMessage::Probed(_)
-                    | ai::AiMessage::LoggedOut(_)
+                    | ai::AiMessage::LoggedOut(..)
             )
             // **エディタが自分から出すもの**（利用者の操作ではない）。
             // IME の開閉は、Linux（X11）では入力の受け口が変わるたびに届く。
@@ -1498,14 +1499,14 @@ impl App {
                         draft.name()
                     ))
                     .size(13),
-                    text("戻すと、保存されていない状態で開きます。").size(12),
+                    text("復元すると、保存されていない状態で開きます。").size(12),
                     fluent::dialog_buttons(vec![
-                        button(text("戻す").size(13))
+                        button(text("復元").size(13))
                             .padding(look::current().button_padding())
                             .style(fluent::accent)
                             .on_press(Message::RestoreDraft)
                             .into(),
-                        button(text("捨てる").size(13))
+                        button(text("破棄").size(13))
                             .padding(look::current().button_padding())
                             .style(fluent::standard)
                             .on_press(Message::DiscardDraft)
@@ -1548,7 +1549,7 @@ impl App {
             container(
                 column![
                     text("保存していない変更があります").size(15),
-                    text(format!("{name} の変更を保存しますか。")).size(13),
+                    text(format!("{name} の変更を保存しますか?")).size(13),
                     fluent::dialog_buttons(vec![
                         answer("保存して続ける", Answer::Save).into(),
                         answer("破棄して続ける", Answer::Discard).into(),
@@ -1601,7 +1602,7 @@ impl App {
         if browser.entries.is_empty() {
             let message = match &browser.error {
                 Some(reason) => reason.clone(),
-                None => "（この場所には出せるものがありません）".to_owned(),
+                None => "（この場所に表示できるものはありません）".to_owned(),
             };
             list = list.push(text(message).size(12));
         }
@@ -1631,7 +1632,7 @@ impl App {
         }
 
         let decide = if browser.folder {
-            "このフォルダーを選ぶ"
+            "このフォルダーを選択"
         } else if browser.save {
             "保存"
         } else {
@@ -1669,7 +1670,7 @@ impl App {
                     } else {
                         Message::BrowserSubmit
                     }),
-                button(text("取り消し").size(12))
+                button(text("元に戻す").size(12))
                     .padding([4, 10])
                     .style(fluent::standard)
                     .on_press(Message::BrowserCancel),
@@ -1683,7 +1684,7 @@ impl App {
             text(if browser.error.is_some() {
                 browser.error.clone().unwrap_or_default()
             } else {
-                "↑↓ で選ぶ・Enter で決める・Esc でやめる".to_owned()
+                "↑↓ で選択・Enter で決定・Esc でキャンセル".to_owned()
             })
             .size(11),
         ]
@@ -2146,7 +2147,7 @@ impl App {
                 .into()
             }));
 
-            panel = panel.push(choice("見出しを選ぶ".to_owned(), RangeKind::Heading));
+            panel = panel.push(choice("見出しを選択".to_owned(), RangeKind::Heading));
             panel = panel.push(
                 container(fluent::scrollable(items).height(Length::Fixed(140.0)))
                     .width(Length::Fixed(420.0)),
@@ -2560,6 +2561,10 @@ impl App {
                 self.context_at = at;
                 self.reset_menu_cursor();
             }
+            Message::DismissMenu => {
+                self.open_menu = None;
+                self.reset_menu_cursor();
+            }
             Message::DismissContextMenu => {
                 if self.open_menu.is_some_and(menu::Menu::is_context) {
                     self.open_menu = None;
@@ -2885,10 +2890,10 @@ impl App {
                 if !self.wysiwyg_fits() || self.document.is_plain() =>
             {
                 self.notice = Some(notice::Notice::plain(if self.document.is_plain() {
-                    "テキストとして読んでいる文書は WYSIWYG で直せません".to_owned()
+                    "テキストとして開いている文書は WYSIWYG で編集できません".to_owned()
                 } else {
                     format!(
-                        "WYSIWYG に入れるのは {} KB までの文書です（設定 → エディタ で変えられます）",
+                        "WYSIWYG で開けるのは {} KB までの文書です（[設定] → [エディタ] で変更できます）",
                         self.settings.wysiwyg_limit_kb
                     )
                 }));
@@ -4494,7 +4499,7 @@ impl App {
         self.remember_draft();
 
         self.notice = Some(notice::Notice::plain(
-            "前回の異常終了で失われるはずだった内容を戻しました".to_owned(),
+            "前回の異常終了で失われるはずだった内容を復元しました".to_owned(),
         ));
         Task::none()
     }
@@ -5000,7 +5005,7 @@ impl App {
                     // **黙って  に置き換えない**（§19.4）。
                     // そのまま保存すると壊れた文書が残る
                     self.notice = Some(notice::Notice::plain(format!(
-                        "{} として読めない部分がありました。文字コードを指定して開き直してください",
+                        "{} として読み込めない部分がありました。文字コードを指定して開き直してください",
                         file.format.encoding.label()
                     )));
                 } else {
@@ -5029,7 +5034,7 @@ impl App {
                     let (line, column) = self.document.position_at(byte);
                     self.editor.place_caret(line, column);
                     self.notice = Some(notice::Notice::plain(
-                        "他のアプリで書き換えられたので、読み直しました".to_owned(),
+                        "他のアプリで変更されたため、再読み込みしました".to_owned(),
                     ));
                 }
             }
@@ -5422,7 +5427,8 @@ impl App {
         // **PPTX はスライドにしか無い**（v2.4.0 R-07 7e）
         if format == Format::Pptx && self.deck.is_none() {
             self.notice = Some(notice::Notice::plain(
-                "PPTX に出力できるのは、Marp の文書をスライドに分けて見せているときです".to_owned(),
+                "PPTX に出力できるのは、Marp の文書をスライドに分けて表示しているときです"
+                    .to_owned(),
             ));
             return Task::none();
         }
@@ -5556,7 +5562,7 @@ impl App {
                     std::fs::write(&destination, bytes)
                         .map(|()| (destination.clone(), skipped))
                         .map_err(|error| {
-                            format!("{} に書き出せません: {error}", destination.display())
+                            format!("{} に出力できません: {error}", destination.display())
                         })
                 });
                 result
@@ -6204,6 +6210,15 @@ impl App {
             } else {
                 iced::Subscription::none()
             },
+            // メニューを開いたまま窓が非アクティブになったら閉じる（v4.1.0 R-16。Windows の標準のメニューと同じ）
+            if self.open_menu.is_some() {
+                iced::event::listen_with(|event, _status, _window| {
+                    matches!(event, iced::Event::Window(iced::window::Event::Unfocused))
+                        .then_some(Message::DismissMenu)
+                })
+            } else {
+                iced::Subscription::none()
+            },
             // メニューを開いていれば、`Esc` は 1 段戻る（v3 R-05。下の階層を閉じ、上の階層ならメニューを閉じる）
             if self.open_menu.is_some() {
                 escape(|| Message::MenuKey(MenuKey::Escape))
@@ -6761,7 +6776,7 @@ impl App {
         // **外で書き換えられたことを帯で知らせる**（R-21）
         if self.watch.changed {
             let warning = if self.meta.dirty {
-                "このファイルは他のアプリで書き換えられました。読み直すと、編集中の内容は失われます。"
+                "このファイルは他のアプリで変更されました。再読み込みすると、編集中の内容は失われます。"
             } else {
                 "このファイルは他のアプリで書き換えられました。"
             };
@@ -6769,7 +6784,7 @@ impl App {
                 container(
                     row![
                         text(warning).size(12),
-                        button(text("読み直す").size(11))
+                        button(text("再読み込み").size(11))
                             .padding([2, 8])
                             .on_press(Message::ReloadExternal),
                         button(text("無視する").size(11))
@@ -6789,7 +6804,7 @@ impl App {
                 container(
                     row![
                         text(job.label()).size(12),
-                        button(text("取り消し").size(11))
+                        button(text("元に戻す").size(11))
                             .padding([2, 8])
                             .on_press(Message::CancelExport),
                     ]
@@ -6996,9 +7011,9 @@ impl App {
         self.search.origin = self.search.landed.as_ref().map(|r| r.start);
         if wrapped && self.search.matches.len() > 1 {
             self.notice = Some(notice::Notice::plain(if forward {
-                "末尾まで探したので、先頭から探しました"
+                "末尾まで検索したため、先頭から検索しました"
             } else {
-                "先頭まで探したので、末尾から探しました"
+                "先頭まで検索したため、末尾から検索しました"
             }));
         }
     }
@@ -7120,7 +7135,23 @@ impl App {
                 .on_middle_press(Message::DismissContextMenu);
                 iced::widget::stack![body, catcher, self.dropdown(open)].into()
             }
-            Some(open) => iced::widget::stack![body, self.dropdown(open)].into(),
+            // メニューバーのメニューも、**外を押したら閉じるだけ**にする（v4.1.0 R-16）。
+            // メニューバーの行は受け口から外し、見出しの切り替え（押す・乗せる）を妨げない
+            Some(open) => {
+                let catcher = iced::widget::mouse_area(
+                    iced::widget::Space::new()
+                        .width(Length::Fill)
+                        .height(Length::Fill),
+                )
+                .on_press(Message::DismissMenu)
+                .on_right_press(Message::DismissMenu)
+                .on_middle_press(Message::DismissMenu);
+                let catcher = iced::widget::column![
+                    iced::widget::Space::new().height(Length::Fixed(MENU_BAR_HEIGHT)),
+                    catcher
+                ];
+                iced::widget::stack![body, catcher, self.dropdown(open)].into()
+            }
             None => body,
         }
     }

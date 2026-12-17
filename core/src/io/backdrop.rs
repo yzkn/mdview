@@ -116,8 +116,8 @@ impl std::fmt::Display for Fit {
             Self::Tile => "並べる（繰り返す）",
             Self::Stretch => "伸ばす（縦横比を保たない）",
             Self::Contain => "全体を収める",
-            Self::Cover => "覆う（はみ出しは切る）",
-            Self::Original => "原寸で置く",
+            Self::Cover => "覆う（はみ出した部分は切り取る）",
+            Self::Original => "原寸で配置",
         })
     }
 }
@@ -239,7 +239,7 @@ impl Blur {
 impl std::fmt::Display for Blur {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            Self::None => "無し",
+            Self::None => "なし",
             Self::Weak => "弱",
             Self::Medium => "中",
             Self::Strong => "強",
@@ -435,7 +435,7 @@ fn describe(path: &Path, error: &image::ImageError) -> String {
         image::ImageError::IoError(io) if io.kind() == std::io::ErrorKind::NotFound => {
             format!("背景画像が見つかりません: {}", path.display())
         }
-        _ => format!("背景画像を読めません（{}）: {error}", path.display()),
+        _ => format!("背景画像を読み込めません（{}）: {error}", path.display()),
     }
 }
 

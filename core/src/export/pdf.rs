@@ -62,8 +62,8 @@ impl std::fmt::Display for ExportError {
         match self {
             Self::Font => write!(f, "同梱フォントを PDF へ埋め込めません"),
             Self::PageSize => write!(f, "用紙サイズが不正です"),
-            Self::Write(reason) => write!(f, "PDF を書き出せません: {reason}"),
-            Self::Cancelled => write!(f, "出力を取り消しました"),
+            Self::Write(reason) => write!(f, "PDF を出力できません: {reason}"),
+            Self::Cancelled => write!(f, "出力をキャンセルしました"),
         }
     }
 }

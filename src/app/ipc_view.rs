@@ -124,17 +124,17 @@ impl App {
                 text("AI が操作しようとしています").size(16),
                 text(confirm.message.as_str()).size(13),
                 text(format!(
-                    "MCP の操作: {}（扱いは設定の「MCP」で変えられます）",
+                    "MCP の操作: {}（扱いは設定の「MCP」で変更できます）",
                     confirm.tool
                 ))
                 .size(11),
                 row![
                     container(text("")).width(Length::Fill),
-                    button(text("許可する").size(13))
+                    button(text("許可").size(13))
                         .padding([6, 16])
                         .style(fluent::accent)
                         .on_press(Message::McpAnswer(true)),
-                    button(text("拒否する").size(13))
+                    button(text("拒否").size(13))
                         .padding([6, 16])
                         .style(fluent::standard)
                         .on_press(Message::McpAnswer(false)),
@@ -163,7 +163,7 @@ impl App {
                     );
                 }
                 if self.read_only {
-                    return (refuse("読み取り専用の窓です"), Task::none());
+                    return (refuse("読み取り専用のウィンドウです"), Task::none());
                 }
                 let task = self.save_now(false, SaveAs::Keep);
                 (
@@ -189,7 +189,10 @@ impl App {
             }
             "reload" => {
                 if self.meta.path.is_none() {
-                    return (refuse("保存先の無い文書は読み直せません"), Task::none());
+                    return (
+                        refuse("保存先のない文書は再読み込みできません"),
+                        Task::none(),
+                    );
                 }
                 self.meta.dirty = false;
                 let task = self.reload_external();
@@ -210,7 +213,7 @@ impl App {
                     Task::none(),
                 )
             }
-            _ => (refuse("知らない頼みです"), Task::none()),
+            _ => (refuse("不明な要求です"), Task::none()),
         }
     }
 
@@ -277,17 +280,19 @@ impl App {
                 self.replace_whole(&text, &new);
                 json!({ "ok": true, "changed": changed, "lines": self.document.text().len_lines() })
             }
-            other => refuse(format!("知らない頼みです: {other}")),
+            other => refuse(format!("不明な要求です: {other}")),
         }
     }
 
     /// 書き換えを断る理由（読み取り専用・比べる画面）
     fn ipc_write_blocked(&self) -> Option<&'static str> {
         if self.read_only {
-            return Some("読み取り専用の窓です（読み取り専用を外すまで書き換えません）");
+            return Some(
+                "読み取り専用のウィンドウです（読み取り専用を解除するまで書き換えません）",
+            );
         }
         if self.diff_screen.is_some() {
-            return Some("比べる画面を出している窓です（閉じてから書き換えてください）");
+            return Some("比較画面を表示しているウィンドウです（閉じてから書き換えてください）");
         }
         None
     }

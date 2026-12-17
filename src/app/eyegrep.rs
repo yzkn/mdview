@@ -106,7 +106,7 @@ impl App {
     pub(super) fn add_selection_to_eye(&mut self) {
         let Some(range) = self.selected() else {
             self.notice = Some(super::notice::Notice::plain(
-                "印を付ける文字を選んでから使ってください".to_owned(),
+                "強調表示する文字列を選択してから使ってください".to_owned(),
             ));
             return;
         };
@@ -114,7 +114,7 @@ impl App {
         let pattern = selected.trim();
         if pattern.is_empty() || pattern.contains(['\n', '\r', '"']) {
             self.notice = Some(super::notice::Notice::plain(
-                "印を付けられるのは 1 行の中の文字だけです（\" は使えません）".to_owned(),
+                "強調表示できるのは 1 行の中の文字列だけです（\" は使えません）".to_owned(),
             ));
             return;
         }
@@ -125,7 +125,7 @@ impl App {
             .any(|mark| !mark.regex && mark.pattern == pattern)
         {
             self.notice = Some(super::notice::Notice::plain(format!(
-                "「{pattern}」にはもう印を付けています"
+                "「{pattern}」はすでに強調表示しています"
             )));
             return;
         }
@@ -133,7 +133,7 @@ impl App {
         self.settings.marks.push(mark);
         self.touch_settings_now();
         self.notice = Some(super::notice::Notice::plain(format!(
-            "「{pattern}」に印を付けました（設定「外観 → 目 grep」で色や探し方を変えられます）"
+            "「{pattern}」を強調表示しました（設定の「外観 → 目 grep」で色や検索方法を変更できます）"
         )));
     }
 
@@ -141,7 +141,7 @@ impl App {
     pub(super) fn eye_section(&self) -> Element<'_, Message> {
         let mut out = column![
             text("目 grep").size(14),
-            text("文字列ごとに色を決め、出てきたところを編集画面とプレビューで塗ります。配色を切り替えても同じ印です。")
+            text("文字列ごとに色を決め、一致した箇所を編集画面とプレビューで強調表示します。配色を切り替えても同じ色です。")
                 .size(11),
         ]
         .spacing(8);
@@ -150,7 +150,7 @@ impl App {
             let mut line = row![
                 fluent::checkbox(mark.enabled)
                     .on_toggle(move |on| message(EyeChange::Enabled(index, on))),
-                fluent::text_input("探す文字列", &mark.pattern)
+                fluent::text_input("検索する文字列", &mark.pattern)
                     .on_input(move |v| message(EyeChange::Pattern(index, v)))
                     .size(12)
                     .width(Length::Fixed(240.0)),
@@ -170,7 +170,7 @@ impl App {
                     a: crate::io::marks::ALPHA,
                     ..c
                 })),
-                button(text("消す").size(11))
+                button(text("削除").size(11))
                     .padding([2, 8])
                     .style(button::danger)
                     .on_press(message(EyeChange::Remove(index))),
@@ -178,12 +178,12 @@ impl App {
             .spacing(8)
             .align_y(iced::Alignment::Center);
             if mark.is_broken() {
-                line = line.push(text("正規表現として読めません").size(11));
+                line = line.push(text("正規表現として解釈できません").size(11));
             }
             out = out.push(line);
         }
         out.push(
-            button(text("足す").size(12))
+            button(text("追加").size(12))
                 .padding([4, 10])
                 .on_press(message(EyeChange::Add)),
         )

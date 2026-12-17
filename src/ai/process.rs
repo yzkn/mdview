@@ -159,7 +159,21 @@ pub fn spawn(
     args: &[String],
     cwd: &Path,
 ) -> std::io::Result<(Running, mpsc::UnboundedReceiver<Output>)> {
-    let mut child = command(program, args, cwd)
+    spawn_with_env(program, args, cwd, &[])
+}
+
+/// 環境変数を足して起こす（v4.1.0 R-12。`COPILOT_OFFLINE=true`）。**資格情報は渡さない**
+pub fn spawn_with_env(
+    program: &Path,
+    args: &[String],
+    cwd: &Path,
+    env: &[(&str, &str)],
+) -> std::io::Result<(Running, mpsc::UnboundedReceiver<Output>)> {
+    let mut command = command(program, args, cwd);
+    for (key, value) in env {
+        command.env(key, value);
+    }
+    let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

@@ -27,7 +27,7 @@ fn write_html(html: String, text: String) -> String {
         },
     );
     match result {
-        Ok(()) => "HTML として写しました（書式付きで貼れます）".to_owned(),
+        Ok(()) => "HTML としてコピーしました（書式付きで貼れます）".to_owned(),
         Err(error) => format!("クリップボードに書けません: {error}"),
     }
 }

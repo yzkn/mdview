@@ -547,7 +547,7 @@ impl App {
             if found.len() > OCCURRENCE_LIMIT {
                 found.truncate(OCCURRENCE_LIMIT);
                 self.notice = Some(notice::Notice::plain(format!(
-                    "多すぎるため、先頭から {OCCURRENCE_LIMIT} 個だけ選びました"
+                    "多すぎるため、先頭から {OCCURRENCE_LIMIT} 個だけ選択しました"
                 )));
             }
             self.set_selections(found);
@@ -720,9 +720,9 @@ mod tests {
         let _ = app.update(Message::DuplicateLine);
         same(&app, "行の複製");
         let _ = app.update(Message::Undo);
-        same(&app, "取り消し");
+        same(&app, "元に戻す");
         let _ = app.update(Message::Undo);
-        same(&app, "取り消し（マルチカーソル）");
+        same(&app, "元に戻す（マルチカーソル）");
         act(&mut app, Action::Backspace);
         same(&app, "後退で行をつなぐ");
     }

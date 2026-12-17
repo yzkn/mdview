@@ -143,7 +143,7 @@ def disabled_items_cannot_be_invoked(app, work, shots):
         app.invoke("confirm.discard")
     assert app.state()["dirty"] is False
     app.invoke("menubar.edit")
-    undo = app.element("取り消し")
+    undo = app.element("元に戻す")
     assert undo and undo["enabled"] is False, undo
     try:
         app.invoke(undo["id"])

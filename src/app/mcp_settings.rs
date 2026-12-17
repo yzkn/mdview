@@ -50,10 +50,10 @@ impl App {
         let s = &self.settings;
         let d = crate::io::settings::Settings::default();
         let mut section = column![
-            heading("手元の HTTP"),
+            heading("ローカルの HTTP"),
             with_reset(
                 super::settings_view::toggle(
-                    "手元の HTTP でも受ける（127.0.0.1 だけ。合言葉が要る）",
+                    "ローカルの HTTP でも受け付ける（127.0.0.1 のみ。トークンが必要）",
                     s.mcp_http,
                     SettingChange::McpHttp
                 ),
@@ -61,7 +61,7 @@ impl App {
             ),
             with_reset(
                 line(
-                    "口（ポート）",
+                    "ポート",
                     fluent::text_input("39217", &screen.mcp_http_port)
                         .on_input(|v| Message::Setting(SettingChange::McpHttpPort(v)))
                         .size(12)
@@ -74,23 +74,27 @@ impl App {
         .spacing(8);
         let state = match &screen.mcp_host {
             Some(host) if host.pid == std::process::id() => {
-                format!("この窓が受けています: {}", host.url())
+                format!("このウィンドウが受け付けています: {}", host.url())
             }
-            Some(host) => format!("ほかの窓（{}）が受けています: {}", host.pid, host.url()),
+            Some(host) => format!(
+                "ほかのウィンドウ（{}）が受け付けています: {}",
+                host.pid,
+                host.url()
+            ),
             None if s.mcp_enabled && s.mcp_http => format!(
-                "受ける準備をしています（口 {} がほかで使われていると受けられません）",
+                "受け付けの準備をしています（ポート {} がほかで使われていると受け付けられません）",
                 s.mcp_http_port
             ),
-            None => "受けていません。".to_owned(),
+            None => "受け付けていません。".to_owned(),
         };
         section = section.push(text(state).size(11));
         if screen.mcp_host.is_some() {
             section = section.push(
                 row![
-                    button(text("合言葉を写す").size(11))
+                    button(text("トークンをコピー").size(11))
                         .padding([2, 10])
                         .on_press(Message::Setting(SettingChange::McpCopyToken)),
-                    button(text("設定の例を写す（合言葉入り）").size(11))
+                    button(text("設定例をコピー（トークン入り）").size(11))
                         .padding([2, 10])
                         .on_press(Message::Setting(SettingChange::McpCopyHttpExample)),
                 ]
@@ -98,7 +102,7 @@ impl App {
             );
         }
         section = section.push(note(
-            "合言葉は受け始めるたびに変わります（アプリを開き直したとき・口を変えたとき）。呼ぶ側は Authorization: Bearer <合言葉> を付けます。合言葉は設定フォルダの mcp-http.json にもあります。ほかの PC からはつなげません。",
+            "トークンは受け付けを開始するたびに変わります（アプリを再起動したとき・ポートを変更したとき）。呼び出す側は Authorization: Bearer <トークン> を付けます。トークンは設定フォルダーの mcp-http.json にもあります。ほかの PC からは接続できません。",
         ));
         section.into()
     }
@@ -115,7 +119,7 @@ impl App {
             heading("MCP サーバー"),
             with_reset(
                 super::settings_view::toggle(
-                    "MCP サーバーを使う（--mcp で起こされたとき・手元の HTTP で受ける）",
+                    "MCP サーバーを使う（--mcp で起動されたとき・ローカルの HTTP で受け付ける）",
                     s.mcp_enabled,
                     SettingChange::McpEnabled
                 ),
@@ -123,13 +127,13 @@ impl App {
             ),
             with_reset(
                 super::settings_view::toggle(
-                    "窓が開いていないときも受ける（ファイルを読む・検査・比較・出力）",
+                    "ウィンドウが開いていないときも受け付ける（ファイルの読み取り・検査・比較・出力）",
                     s.mcp_headless,
                     SettingChange::McpHeadless
                 ),
                 reset_bool(s.mcp_headless, d.mcp_headless, SettingChange::McpHeadless(d.mcp_headless)),
             ),
-            note("MCP クライアント（AI のアプリなど）からこのアプリの機能を呼べます。手元の通り道だけを使い、ネットには口を開けません。"),
+            note("MCP クライアント（AI のアプリなど）からこのアプリの機能を呼び出せます。ローカルの通信だけを使い、ネットワークにはポートを開きません。"),
             self.mcp_http_section(screen),
             row![
                 heading("操作ごとの扱い"),
@@ -142,7 +146,7 @@ impl App {
                     ),
             ]
             .align_y(iced::Alignment::Center),
-            note("「確認」は、呼ばれるたびに許すかどうかを聞きます（窓が無ければ OS のダイアログ）。自動保存を入れている窓を書き換える操作と、パッチを窓へ当てる操作は、「許可」でも確認します。"),
+            note("「確認」は、呼び出されるたびに許可するかどうかを確認します（ウィンドウがなければ OS のダイアログ）。自動保存がオンのウィンドウを書き換える操作と、パッチをウィンドウへ適用する操作は、「許可」でも確認します。"),
         ]
         .spacing(8);
         for (tool, label, _) in TOOLS {
@@ -170,7 +174,7 @@ impl App {
         }
         page = page.push(heading("注意"));
         page = page.push(note(
-            "ファイルを読む操作は、既定で「許可」です。壊しはしませんが、置き場を絞らないので、どのファイルの中身でも AI へ渡せます（機密のファイルを含む）。気になる場合は「ファイルを読む」を「確認」か「拒否」にしてください。",
+            "ファイルを読み取る操作は、既定で「許可」です。ファイルは変更しませんが、場所を限定しないため、どのファイルの内容でも AI へ渡せます（機密のファイルを含む）。気になる場合は「ファイルを読み取る」を「確認」か「拒否」にしてください。",
         ));
         page = page.push(heading("クライアントの設定の例"));
         page = page.push(note(
@@ -187,7 +191,7 @@ impl App {
                 .padding(8)
                 .width(Length::Fill)
                 .style(container::bordered_box),
-                button(text("写す").size(11))
+                button(text("コピー").size(11))
                     .padding([2, 10])
                     .on_press(Message::Setting(SettingChange::McpCopyExample)),
             ]
@@ -195,16 +199,16 @@ impl App {
         );
         page = page.push(
             row![
-                heading("呼ばれた記録"),
+                heading("呼び出しの記録"),
                 container(text("")).width(Length::Fill),
-                button(text("読み直す").size(11))
+                button(text("再読み込み").size(11))
                     .padding([2, 10])
                     .on_press(Message::Setting(SettingChange::McpRefreshLog)),
             ]
             .align_y(iced::Alignment::Center),
         );
         if screen.mcp_log.is_empty() {
-            page = page.push(note("まだ呼ばれていません。"));
+            page = page.push(note("まだ呼び出されていません。"));
         } else {
             let lines = column(screen.mcp_log.iter().take(LOG_SHOWN).map(|entry| {
                 let field = |key: &str| entry[key].as_str().unwrap_or("").to_owned();

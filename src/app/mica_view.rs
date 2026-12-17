@@ -108,7 +108,8 @@ impl App {
         }
         self.mica.checked = Some(std::time::Instant::now());
         let Some(path) = win32::wallpaper() else {
-            self.mica.error = Some("壁紙を読めません（単色の背景か、読めない置き場）".to_owned());
+            self.mica.error =
+                Some("壁紙を読み込めません（単色の背景か、読み込めない場所にあります）".to_owned());
             self.mica.drawn = None;
             self.mica.wanted = None;
             return Task::none();

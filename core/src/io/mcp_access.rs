@@ -50,76 +50,88 @@ impl std::fmt::Display for Permission {
 /// 道具（名前, 画面に出す説明, 既定の扱い）。**MCP サーバーの道具と同じ名前**
 pub const TOOLS: &[(&str, &str, Permission)] = &[
     // 読む・比べる・返すだけ（ファイルも窓も書き換えない）
-    ("read_document", "ファイルを読む", Permission::Allow),
-    ("document_structure", "文書の構造を取る", Permission::Allow),
+    ("read_document", "ファイルを読み取る", Permission::Allow),
+    ("document_structure", "文書の構造を取得", Permission::Allow),
     (
         "lint_markdown",
-        "Markdown を検査する（窓なら直して書き戻す）",
+        "Markdown を検査（ウィンドウなら修正して書き戻す）",
         Permission::Allow,
     ),
-    ("compare_documents", "2 つの文書を比べる", Permission::Allow),
+    ("compare_documents", "2 つの文書を比較", Permission::Allow),
     (
         "apply_patch",
-        "パッチを当てる（窓なら書き戻す）",
+        "パッチを適用（ウィンドウなら書き戻す）",
         Permission::Allow,
     ),
     (
         "update_toc",
-        "目次を入れる・作り直す（窓なら書き戻す）",
+        "目次を挿入・更新（ウィンドウなら書き戻す）",
         Permission::Allow,
     ),
     (
         "number_headings",
-        "見出しに番号を振る・外す（窓なら書き戻す）",
+        "見出しの番号を付与・削除（ウィンドウなら書き戻す）",
         Permission::Allow,
     ),
-    ("list_windows", "開いている窓の一覧", Permission::Allow),
-    ("select_window", "窓を選ぶ", Permission::Allow),
-    ("get_window_text", "窓の本文を取る", Permission::Allow),
-    ("get_selection", "窓の選択を取る", Permission::Allow),
-    ("search_window", "窓の本文を探す", Permission::Allow),
-    ("open_file", "ファイルを新しい窓で開く", Permission::Allow),
+    (
+        "list_windows",
+        "開いているウィンドウの一覧",
+        Permission::Allow,
+    ),
+    ("select_window", "ウィンドウを選択", Permission::Allow),
+    (
+        "get_window_text",
+        "ウィンドウの本文を取得",
+        Permission::Allow,
+    ),
+    (
+        "get_selection",
+        "ウィンドウの選択範囲を取得",
+        Permission::Allow,
+    ),
+    ("search_window", "ウィンドウの本文を検索", Permission::Allow),
+    (
+        "open_file",
+        "ファイルを新しいウィンドウで開く",
+        Permission::Allow,
+    ),
     // **ネットへ取りに行くので確認する**（v2.4.0 R-09）
-    ("open_url", "URL を新しい窓で開く", Permission::Confirm),
+    (
+        "open_url",
+        "URL を新しいウィンドウで開く",
+        Permission::Confirm,
+    ),
     // 窓の本文を書き換える（元に戻すで戻せる）
-    ("replace_range", "窓の範囲を置き換える", Permission::Allow),
-    ("insert_text", "窓に文字を入れる", Permission::Allow),
+    ("replace_range", "ウィンドウの範囲を置換", Permission::Allow),
+    ("insert_text", "ウィンドウに文字を挿入", Permission::Allow),
     // **壊しうる操作は既定で「確認」**（要件定義書 R-06 の表）
     (
         "replace_window_text",
-        "窓の全文を置き換える",
+        "ウィンドウの全文を置換",
         Permission::Confirm,
     ),
     (
         "replace_in_window",
-        "窓の一致する所をすべて置き換える",
+        "ウィンドウ内の一致箇所をすべて置換",
         Permission::Confirm,
     ),
-    ("save_document", "上書き保存する", Permission::Confirm),
-    (
-        "save_document_as",
-        "名前を付けて保存する",
-        Permission::Confirm,
-    ),
-    (
-        "export_document",
-        "PDF・HTML に出力する",
-        Permission::Confirm,
-    ),
+    ("save_document", "上書き保存", Permission::Confirm),
+    ("save_document_as", "名前を付けて保存", Permission::Confirm),
+    ("export_document", "PDF・HTML に出力", Permission::Confirm),
     (
         "open_in_window",
-        "開いている窓でほかのファイルを開く",
+        "開いているウィンドウでほかのファイルを開く",
         Permission::Confirm,
     ),
     (
         "reload_window",
-        "窓を読み直す（保存してある内容に戻す）",
+        "ウィンドウを再読み込み（保存済みの内容に戻す）",
         Permission::Confirm,
     ),
-    ("close_window", "窓を閉じる", Permission::Confirm),
+    ("close_window", "ウィンドウを閉じる", Permission::Confirm),
     (
         "quit_app",
-        "アプリを終える（すべての窓を閉じる）",
+        "アプリを終了（すべてのウィンドウを閉じる）",
         Permission::Confirm,
     ),
     (
@@ -127,15 +139,15 @@ pub const TOOLS: &[(&str, &str, Permission)] = &[
         "リンクを開く（OS の既定のアプリ）",
         Permission::Confirm,
     ),
-    ("set_setting", "設定を変える", Permission::Confirm),
+    ("set_setting", "設定を変更", Permission::Confirm),
     (
         "set_read_only",
-        "読み取り専用を切り替える",
+        "読み取り専用の切り替え",
         Permission::Confirm,
     ),
     (
         "copy_to_clipboard",
-        "クリップボードへ写す",
+        "クリップボードへコピー",
         Permission::Confirm,
     ),
 ];

@@ -163,9 +163,9 @@ impl App {
                     TableEdit::DeleteRow => "最後の 1 行は消せません",
                     TableEdit::DeleteColumn => "列が 1 つしか無いので消せません",
                     TableEdit::Align(_) => "もうその寄せ方です",
-                    TableEdit::MergeCells => "つなぐセルを 2 つ以上選んでください",
+                    TableEdit::MergeCells => "結合するセルを 2 つ以上選択してください",
                     TableEdit::SplitCell => "キャレットのセルは結合していません",
-                    _ => "書き換えると表として読めなくなるので、書き換えませんでした",
+                    _ => "書き換えると表として解釈できなくなるため、書き換えませんでした",
                 };
                 self.notice = Some(super::notice::Notice::plain(reason.to_owned()));
                 return;
@@ -195,17 +195,17 @@ impl App {
             // Markdown の表には結合の書き方が無い（v2.9.0 R-01）
             TableEdit::MergeCells | TableEdit::SplitCell => {
                 self.notice = Some(super::notice::Notice::plain(
-                    "Markdown の表のセルはつなげません（HTML の表だけ）".to_owned(),
+                    "Markdown の表のセルは結合できません（HTML の表だけ）".to_owned(),
                 ));
                 return;
             }
         };
         let Some((out, row, column)) = result else {
             let reason = match edit {
-                TableEdit::DeleteRow => "見出しの行は消せません",
+                TableEdit::DeleteRow => "見出しの行は削除できません",
                 TableEdit::DeleteColumn => "列が 1 つしか無いので消せません",
                 TableEdit::Align(_) => "もうその寄せ方です",
-                _ => "表として読めません（2 行目が区切りの行ではありません）",
+                _ => "表として解釈できません（2 行目が区切りの行ではありません）",
             };
             self.notice = Some(super::notice::Notice::plain(reason.to_owned()));
             return;

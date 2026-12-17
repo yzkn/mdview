@@ -83,7 +83,9 @@ pub fn svg(text: &str) -> Result<String, EmbedError> {
         .read()
         .ok()
         .and_then(|registry| registry.render.clone())
-        .ok_or_else(|| EmbedError::Failed("このブロックを描くプラグインがありません".to_owned()))?;
+        .ok_or_else(|| {
+            EmbedError::Failed("このブロックを描画するプラグインがありません".to_owned())
+        })?;
     render(language, code).map_err(EmbedError::Failed)
 }
 

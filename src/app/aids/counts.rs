@@ -165,7 +165,7 @@ impl App {
         let counts = count(&self.document.text().to_string());
         self.aids.counts = Some((self.document.version(), counts));
         self.notice = Some(crate::app::notice::Notice::plain(format!(
-            "字数 {}（空白・改行を除く {}） ・ 語数 {} ・ 行数 {} ・ 段落 {} ・ 原稿用紙 {} 枚",
+            "文字数 {}（空白・改行を除く {}） ・ 単語数 {} ・ 行数 {} ・ 段落 {} ・ 原稿用紙 {} 枚",
             grouped(counts.chars),
             grouped(counts.visible),
             grouped(counts.words),

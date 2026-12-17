@@ -20,11 +20,15 @@ pub const ALLOW_SESSION: &str = "allow-session";
 /// 許可の答え: 拒む
 pub const DENY: &str = "deny";
 
-/// 会話の子プロセスに渡す引数
+/// Claude Code のモデルの別名（v4.1.0 R-15。`claude --help` の `--model`）。正式名は設定画面で入れる
+pub const MODEL_ALIASES: [&str; 4] = ["fable", "opus", "sonnet", "haiku"];
+
+/// 会話の子プロセスに渡す引数。`model` は `--model` に渡す（無ければ CLI の既定）
 pub fn session_args(
     mode: PermissionMode,
     mcp_config: Option<&str>,
     resume: Option<&str>,
+    model: Option<&str>,
 ) -> Vec<String> {
     let mut args: Vec<String> = [
         "-p",
@@ -59,6 +63,10 @@ pub fn session_args(
     if let Some(id) = resume {
         args.push("--resume".to_owned());
         args.push(id.to_owned());
+    }
+    if let Some(model) = model.map(str::trim).filter(|m| !m.is_empty()) {
+        args.push("--model".to_owned());
+        args.push(model.to_owned());
     }
     args
 }
@@ -144,7 +152,7 @@ pub fn encode_permission(request: &PermissionRequest, allow: bool) -> String {
     let response = if allow {
         json!({"behavior": "allow", "updatedInput": request.input})
     } else {
-        json!({"behavior": "deny", "message": "利用者が拒みました"})
+        json!({"behavior": "deny", "message": "利用者が拒否しました"})
     };
     json!({
         "type": "control_response",
@@ -334,7 +342,8 @@ mod tests {
     #[test]
     fn args_never_bypass_permissions() {
         for mode in PermissionMode::ALL {
-            let args = session_args(mode, None, None);
+            let args = session_args(mode, None, None, None);
+            assert!(!args.iter().any(|a| a == "--model"));
             assert!(!args
                 .iter()
                 .any(|a| a.contains("bypass") || a.contains("dangerously")));
@@ -345,8 +354,12 @@ mod tests {
                 .windows(2)
                 .any(|w| w[0] == "--permission-prompt-tool" && w[1] == "stdio"));
         }
-        let args = session_args(PermissionMode::Ask, Some("{}"), Some("abc"));
+        let args = session_args(PermissionMode::Ask, Some("{}"), Some("abc"), Some("sonnet"));
         assert!(args.windows(2).any(|w| w[0] == "--resume" && w[1] == "abc"));
+        // モデルを変えたら、`--model` と `--resume` で起動し直す（v4.1.0 R-15）
+        assert!(args
+            .windows(2)
+            .any(|w| w[0] == "--model" && w[1] == "sonnet"));
         assert!(args
             .windows(2)
             .any(|w| w[0] == "--mcp-config" && w[1] == "{}"));

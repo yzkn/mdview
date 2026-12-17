@@ -91,28 +91,28 @@ macro_rules! choice {
 choice! {
     /// 選んだ文字と同じ所を塗る（R-03）
     Occurrences {
-        Off = ("off", "塗らない"),
-        Selection = ("selection", "選んだとき"),
-        Word = ("word", "選んだときとキャレットのある語"),
+        Off = ("off", "強調表示しない"),
+        Selection = ("selection", "選択したとき"),
+        Word = ("word", "選択したときとキャレットのある単語"),
     }
 }
 
 choice! {
     /// ステータスバーの字数（R-05）
     StatusCount {
-        Off = ("off", "出さない"),
-        Chars = ("chars", "字数"),
-        Words = ("words", "字数と語数"),
-        Manuscript = ("manuscript", "字数と原稿用紙の枚数"),
+        Off = ("off", "表示しない"),
+        Chars = ("chars", "文字数"),
+        Words = ("words", "文字数と単語数"),
+        Manuscript = ("manuscript", "文字数と原稿用紙の枚数"),
     }
 }
 
 choice! {
     /// キャレットを画面のどこに保つか（R-11）
     CaretScroll {
-        Edge = ("edge", "端で送る"),
+        Edge = ("edge", "端でスクロール"),
         Margin = ("margin", "上下に 3 行の余白を保つ"),
-        Center = ("center", "いつも真ん中（タイプライター）"),
+        Center = ("center", "常に中央（タイプライター）"),
     }
 }
 
@@ -121,25 +121,25 @@ choice! {
     DimParagraphs {
         Off = ("off", "薄くしない"),
         Focus = ("focus", "集中モードのときだけ"),
-        Always = ("always", "いつも"),
+        Always = ("always", "常に"),
     }
 }
 
 choice! {
     /// リンクのパスを補う（R-09）
     PathComplete {
-        Off = ("off", "補わない"),
+        Off = ("off", "補完しない"),
         Key = ("key", "Ctrl + Space のときだけ"),
-        Auto = ("auto", "打ったら出す"),
+        Auto = ("auto", "入力したら表示"),
     }
 }
 
 choice! {
     /// 絵文字の名前を補う（R-19）
     EmojiComplete {
-        Off = ("off", "補わない"),
-        Char = ("char", "絵文字の字を入れる"),
-        Shortcode = ("shortcode", "名前（:smile:）のまま入れる"),
+        Off = ("off", "補完しない"),
+        Char = ("char", "絵文字を挿入"),
+        Shortcode = ("shortcode", "名前（:smile:）のまま挿入"),
     }
 }
 
@@ -147,8 +147,8 @@ choice! {
     /// 字下げの字（R-20）
     IndentStyle {
         Auto = ("auto", "開いた文書から判定する"),
-        Tab = ("tab", "いつもタブ"),
-        Spaces = ("spaces", "いつも空白"),
+        Tab = ("tab", "常にタブ"),
+        Spaces = ("spaces", "常に空白"),
     }
 }
 
@@ -164,7 +164,7 @@ choice! {
 choice! {
     /// 編集中のファイルをほかのアプリから守る（R-18）
     FileLock {
-        Off = ("off", "守らない"),
+        Off = ("off", "保護しない"),
         Edit = ("edit", "編集したら上書きを禁止"),
         Write = ("write", "開いている間は上書きを禁止"),
         All = ("all", "開いている間は読み書きとも禁止"),
@@ -260,19 +260,19 @@ macro_rules! aid_settings {
 aid_settings! {
     // --- エディタ（表示） ---
     /// 選んだ文字と同じ所を塗る（R-03）
-    highlight_occurrences: Occurrences = Occurrences::Selection, choice, "選んだ文字と同じ所を塗る";
+    highlight_occurrences: Occurrences = Occurrences::Selection, choice, "選択した文字列と同じ箇所を強調表示する";
     /// ステータスバーの字数（R-05）
-    status_count: StatusCount = StatusCount::Chars, choice, "ステータスバーに出す字数";
+    status_count: StatusCount = StatusCount::Chars, choice, "ステータスバーに表示する文字数";
     /// 空白と改行を字数に入れない（R-05）
-    count_skip_spaces: bool = true, flag, "空白と改行を字数に入れない";
+    count_skip_spaces: bool = true, flag, "空白と改行を文字数に含めない";
     /// キャレットを画面のどこに保つか（R-11）
-    caret_scroll: CaretScroll = CaretScroll::Edge, choice, "キャレットを画面のどこに保つか";
+    caret_scroll: CaretScroll = CaretScroll::Edge, choice, "キャレットを保つ画面上の位置";
     /// キャレットのある段落以外を薄くする（R-11）
     dim_paragraphs: DimParagraphs = DimParagraphs::Off, choice, "キャレットのある段落以外を薄くする";
     /// 画面の外の見出しを上端に出す（R-12）
-    sticky_headings: bool = true, flag, "画面の外の見出しを上端に出す";
+    sticky_headings: bool = true, flag, "画面外の見出しを上端に表示する";
     /// 上端に出す見出しの段の数（R-12）
-    sticky_headings_max: u32 = 3, number(1..=6), "上端に出す見出しの数";
+    sticky_headings_max: u32 = 3, number(1..=6), "上端に表示する見出しの数";
     /// 見出しの帯の色（空なら配色の強調色＝ボタンの色）
     sticky_headings_color: String = String::new(), color, "見出しの帯の色（空なら配色の強調色）";
     /// 見出しの帯の色の濃さ（%）。地の色に混ぜる割合
@@ -282,39 +282,39 @@ aid_settings! {
 
     // --- 編集補助（打鍵・貼り付け） ---
     /// Enter で前の行の字下げを引き継ぐ（R-01）
-    auto_indent: bool = true, flag, "Enter で前の行の字下げを引き継ぐ";
+    auto_indent: bool = true, flag, "Enter で前の行のインデントを引き継ぐ";
     /// 開き括弧の後ろでは 1 段深くする（R-01）
-    auto_indent_brackets: bool = true, flag, "開き括弧の後ろでは 1 段深くする";
+    auto_indent_brackets: bool = true, flag, "開き括弧の後ろではインデントを 1 段深くする";
     /// Home で字下げの後ろと行頭を行き来する（R-02）
-    smart_home: bool = true, flag, "Home で字下げの後ろと行頭を行き来する";
+    smart_home: bool = true, flag, "Home でインデントの後ろと行頭を行き来する";
     /// 選択範囲を段落と見出しの節まで広げる（R-04）
-    expand_selection_blocks: bool = true, flag, "選択範囲を広げるときに段落と見出しの節まで広げる";
+    expand_selection_blocks: bool = true, flag, "選択範囲を拡大するときに段落と見出しのセクションまで広げる";
     /// 行ごとのキャレットに分けたとき、各行の選んだ部分を選んだままにする（R-06）
-    split_lines_keep: bool = false, flag, "行ごとのキャレットに分けたとき、選んだ部分を選んだままにする";
+    split_lines_keep: bool = false, flag, "各行にキャレットを配置したとき、選択を保つ";
     /// HTML を Markdown に直して貼る（R-07）
-    paste_html: bool = true, flag, "HTML を Markdown に直して貼る";
+    paste_html: bool = true, flag, "HTML を Markdown に変換して貼り付ける";
     /// HTML として写すときに見た目の指定（CSS）を付ける（R-08）
-    rich_copy_style: bool = true, flag, "HTML として写すときに見た目の指定（CSS）を付ける";
+    rich_copy_style: bool = true, flag, "HTML としてコピーするときに見た目の指定（CSS）を付ける";
     /// リンクのパスを補う（R-09）
-    path_complete: PathComplete = PathComplete::Auto, choice, "リンク・画像のパスを補う";
+    path_complete: PathComplete = PathComplete::Auto, choice, "リンク・画像のパスを補完する";
     /// 段落を詰め直す桁（R-13）
-    reflow_column: u32 = 80, number(20..=400), "段落を詰め直す桁";
+    reflow_column: u32 = 80, number(20..=400), "段落を再整形する桁数";
     /// クリップボードの履歴を覚える（R-14）
-    clipboard_history: bool = true, flag, "切り取り・コピーしたものを履歴に覚える";
+    clipboard_history: bool = true, flag, "切り取り・コピーしたものを履歴に記録する";
     /// クリップボードの履歴の数（R-14）
     clipboard_history_limit: u32 = 20, number(1..=100), "クリップボードの履歴の数";
     /// 行の並べ替えで大文字小文字を区別しない（R-15）
     sort_ignore_case: bool = false, flag, "行の並べ替えで大文字小文字を区別しない";
     /// 絵文字の名前を補う（R-19）
-    emoji_complete: EmojiComplete = EmojiComplete::Char, choice, "絵文字の名前（:smile:）を補う";
+    emoji_complete: EmojiComplete = EmojiComplete::Char, choice, "絵文字の名前（:smile:）を補完する";
     /// 字下げの字（R-20）
-    indent_style: IndentStyle = IndentStyle::Auto, choice, "字下げの字";
+    indent_style: IndentStyle = IndentStyle::Auto, choice, "インデントの文字";
     /// 字下げの空白の数（R-20）
-    indent_size: u32 = 4, number(1..=8), "字下げの空白の数";
+    indent_size: u32 = 4, number(1..=8), "インデントの空白の数";
 
     // --- ファイル ---
     /// 保存するときに前の中身を残す（R-10）
-    backup: Backup = Backup::Off, choice, "保存するときに前の中身を残す";
+    backup: Backup = Backup::Off, choice, "保存するときに前の内容を残す";
     /// 保存するたびに版を残す（R-10）
     local_history: bool = true, flag, "保存するたびに版を残す（ローカル履歴）";
     /// ローカル履歴に残す数（R-10）
@@ -324,9 +324,9 @@ aid_settings! {
     /// コピーを保存したら新しいウィンドウで開く（R-16）
     save_copy_open: bool = false, flag, "コピーを保存したら新しいウィンドウで開く";
     /// クリップボードと比べるときにクリップボードを左に出す（R-17）
-    clipboard_compare_left: bool = true, flag, "クリップボードと比べるときにクリップボードを左に出す";
+    clipboard_compare_left: bool = true, flag, "クリップボードと比較するときにクリップボードを左に表示する";
     /// 編集中のファイルをほかのアプリから守る（R-18）
-    file_lock: FileLock = FileLock::Off, choice, "編集中のファイルをほかのアプリから守る";
+    file_lock: FileLock = FileLock::Off, choice, "編集中のファイルをほかのアプリから保護する";
 }
 
 impl AidSettings {

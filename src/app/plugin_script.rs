@@ -150,7 +150,7 @@ impl Host {
     pub fn submit(&self, job: Job) -> Result<(), String> {
         self.jobs
             .send(job)
-            .map_err(|_| "スクリプトを動かす糸が止まっています".to_owned())
+            .map_err(|_| "スクリプトを実行するスレッドが停止しています".to_owned())
     }
 }
 
@@ -306,7 +306,7 @@ fn host_call(_: &JsValue, args: &[JsValue], context: &mut Context) -> JsResult<J
             }
             "panel" => {
                 if call.snapshot.is_none() {
-                    return refuse("パネルは操作の中でだけ出せます".to_owned());
+                    return refuse("パネルは操作の中でだけ表示できます".to_owned());
                 }
                 call.effects.push(Effect::Panel(value));
                 Ok(JsValue::undefined())
