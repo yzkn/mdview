@@ -1,0 +1,29 @@
+{
+  "id": "tools.diagrams",
+  "name": "PlantUML・Graphviz の描画",
+  "version": "1.0.0",
+  "apiVersion": 2,
+  "description": "```plantuml と ```dot のブロックを、パソコンに入っている PlantUML と Graphviz で図にする。外部のサーバーには送らない。Python 3.9 以降が必要",
+  "enabledByDefault": false,
+  "process": { "command": "python", "args": ["diagrams.py"] },
+  "permissions": [],
+  "contributes": {
+    "commands": [{ "id": "tools.diagrams.status", "title": "描画に使うプログラムを確認する" }],
+    "codeBlocks": [
+      { "language": "plantuml" },
+      { "language": "puml" },
+      { "language": "dot" },
+      { "language": "graphviz" }
+    ],
+    "snippets": [
+      { "name": "Graphviz の図", "prefix": "dot", "body": "```dot\ndigraph {\n  rankdir=LR\n  ${1:A} -> ${2:B}\n}\n```\n$0" },
+      { "name": "PlantUML の図", "prefix": "plantuml", "body": "```plantuml\n@startuml\n${1:利用者} -> ${2:サーバー}: ${3:要求}\n@enduml\n```\n$0" }
+    ],
+    "settings": [
+      { "key": "dot", "title": "Graphviz の dot（省略すると自動で探す）", "type": "file" },
+      { "key": "plantuml", "title": "PlantUML の plantuml.jar か実行ファイル（省略すると PATH から探す）", "type": "file", "extensions": ["jar", "exe"] },
+      { "key": "java", "title": "Java の実行ファイル（省略すると PATH から探す）", "type": "file" },
+      { "key": "font", "title": "Graphviz の図のフォント", "default": "sans-serif" }
+    ]
+  }
+}

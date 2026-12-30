@@ -1,0 +1,47 @@
+{
+  "id": "tools.figure-number",
+  "name": "図表番号と相互参照",
+  "version": "1.0.0",
+  "apiVersion": 2,
+  "description": "図・表・コード・式に番号を付け、本文の参照も更新する。参照先の無いもの・参照されていない図表も検出する",
+  "enabledByDefault": false,
+  "main": "main.js",
+  "permissions": ["document.read", "document.write"],
+  "contributes": {
+    "commands": [
+      { "id": "tools.figure-number.update", "title": "番号と参照を更新する" },
+      { "id": "tools.figure-number.caption", "title": "図表の見出しを挿入…" },
+      { "id": "tools.figure-number.reference", "title": "図表への参照を挿入…" },
+      { "id": "tools.figure-number.auto", "title": "見出しの無い図と表に見出しを付ける" },
+      { "id": "tools.figure-number.list", "title": "図表の一覧を挿入・更新する" },
+      { "id": "tools.figure-number.check", "title": "図表番号を検査する" }
+    ],
+    "keybindings": [{ "command": "tools.figure-number.update", "key": "Ctrl+Alt+G" }],
+    "menus": {
+      "editor/context": [
+        { "command": "tools.figure-number.caption" },
+        { "command": "tools.figure-number.reference" }
+      ]
+    },
+    "settings": [
+      {
+        "key": "numbering",
+        "title": "番号の付け方",
+        "type": "select",
+        "options": ["通し番号（図 1）", "章ごと（図 2-1）"]
+      },
+      {
+        "key": "chapter",
+        "title": "章とみなす見出し",
+        "type": "select",
+        "options": ["自動", "見出し 1", "見出し 2"],
+        "description": "自動では、見出し 1 が 2 つ以上あれば見出し 1、なければ見出し 2 を章とみなします"
+      },
+      { "key": "separator", "title": "番号とタイトルの間", "default": " " },
+      { "key": "fig", "title": "図の呼び名", "default": "図" },
+      { "key": "tbl", "title": "表の呼び名", "default": "表" },
+      { "key": "lst", "title": "コードの呼び名", "default": "リスト" },
+      { "key": "eq", "title": "式の呼び名", "default": "式" }
+    ]
+  }
+}

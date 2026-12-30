@@ -1,0 +1,28 @@
+{
+  "id": "tools.tasks",
+  "name": "タスクの集約",
+  "version": "1.0.0",
+  "apiVersion": 2,
+  "description": "文書やフォルダーの中のチェックリストと TODO を、期限・担当者ごとにまとめ、期限切れを示す。Python 3.9 以降が必要",
+  "enabledByDefault": false,
+  "process": { "command": "python", "args": ["tasks.py"] },
+  "permissions": ["document.read", "document.write"],
+  "contributes": {
+    "commands": [
+      { "id": "tools.tasks.document", "title": "この文書のタスクを一覧にする" },
+      { "id": "tools.tasks.folder", "title": "フォルダーのタスクを一覧にする" },
+      { "id": "tools.tasks.insert", "title": "タスクの一覧表を挿入…" }
+    ],
+    "keybindings": [{ "command": "tools.tasks.document", "key": "Ctrl+Alt+K" }],
+    "snippets": [
+      { "name": "タスク（担当と期限）", "prefix": "task", "body": "- [ ] ${1:作業内容} @${2:担当} due:${3:2026-01-31}$0" }
+    ],
+    "settings": [
+      { "key": "folder", "title": "調べるフォルダー（省略すると文書のあるフォルダー）", "type": "folder" },
+      { "key": "group", "title": "まとめ方", "type": "select", "options": ["期限", "担当者", "ファイル"] },
+      { "key": "soon", "title": "「まもなく」とする日数", "type": "number", "default": 7 },
+      { "key": "todo", "title": "文中の TODO・FIXME も集める", "type": "boolean", "default": true },
+      { "key": "exclude", "title": "調べないフォルダーの名前", "type": "multiline", "default": "node_modules\ntarget\ndist\nvendor", "description": "1 行に 1 つ。点で始まるフォルダーは、いつも調べません" }
+    ]
+  }
+}

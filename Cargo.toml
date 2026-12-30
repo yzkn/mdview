@@ -1,0 +1,197 @@
+[package]
+name = "mdview"
+version = "5.3.1"
+description = "Markdown viewer and editor"
+authors = []
+edition = "2021"
+publish = false
+# **`cargo run` で起こすのは本体。** 端末用の入口（src/bin/mdview-console.rs。
+# Windows の mdview.com）を足したので、指定しないとどちらか決められない
+default-run = "mdview"
+
+# **土台（UI に依存しない部分）は別のクレート**（v3 R-01）。PC 版とモバイル版で共有する。
+# 公開用の複製（migration-v2）・調査の一式（research-v3）・試作（poc）・モバイル版（mobile。v3 R-02）はそれぞれ自分の作業場なので外す
+# 手を入れた外部クレート（vendor）も、本体の lint の対象にしないように外す
+[workspace]
+members = ["core"]
+exclude = ["migration-v2", "research-v3", "poc", "mobile", "vendor"]
+
+[dependencies]
+# 土台（v3 R-01）。本体からは `crate::parse` などの同じ道筋で使う（src/main.rs で読み直している）
+mdview-core = { path = "core" }
+# 本文の保持。10MB の文書を扱うため、文字列全体を作り直さない（§12.1）
+ropey = "1.6"
+# UI（DEC-202）。描画・入力・IME を担う
+# advanced: 自前ウィジェット（EditorView）を書くために要る。
+# 既製のウィジェットは 10MB に耐えないため自前実装が前提（§6）。
+# image-without-codecs: 図・数式・画像を画素で描くために要る（§16.12）。
+# **`image` にしない**（2026-10-16）。`image` は画像ライブラリの既定の形式を全部取り込み
+# （AV1・EXR・TIFF ほか）、実行ファイルが約 1 MB 大きくなる。アプリは画像を自分で読み
+# （下の `image` の形式だけ）、画素を渡して描くので、iced に画像を読ませない
+iced = { version = "0.14", features = ["advanced", "tokio", "image-without-codecs"] }
+# merman のサイト設定（htmlLabels の一括無効化）を JSON で渡すため
+serde_json = "1"
+# プラグインのスクリプト（JavaScript）を動かす処理系。**純 Rust で C の部品が要らない**（土台が Linux 版の PAC に使っているものと同じ版。
+# 新しいクレートは増えない）。暦の拡張などは使わないので既定の機能を切る
+boa_engine = { version = "0.22", default-features = false }
+# MCP サーバー（v2.4.0 R-06）。公式の Rust SDK。stdio と、手元の HTTP（6d。Streamable HTTP）
+rmcp = { version = "3.6", default-features = false, features = ["server", "macros", "transport-io", "transport-streamable-http-server"] }
+# 手元の HTTP の受け口（6d）。**127.0.0.1 だけで待つ**
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+bytes = "1"
+tower-service = "0.3"
+# 手元の HTTP の合言葉（6d。起動ごとに作る）
+getrandom = "0.3"
+# MCP の道具の引数を読む（rmcp の道具の引数は serde で受ける）
+serde = { version = "1", features = ["derive"] }
+# MCP サーバーを回す（`mdview --mcp` は窓を出さないので、iced の代わりに自分で回す）
+# 窓と MCP サーバーの通り道（6b。名前付きパイプ・UNIX ソケット）にも使う
+tokio = { version = "1", features = ["rt-multi-thread", "io-std", "io-util", "net", "time", "macros"] }
+# 画像のデコード（§16.12）。**ネットワーク機能は使わない**
+# 既定の機能を切り、文書で使う形式だけ入れる
+image = { version = "0.25", default-features = false, features = [
+    "png",
+    "jpeg",
+    "gif",
+    "bmp",
+    "webp",
+] }
+# ファイル選択と確認のダイアログ（§14.1 / §18.2）。
+# **OS のものを使う。** 自前で描くと入力補完やネットワークの場所を作り直すことになる
+rfd = "0.17"
+# OS の外観（Light / Dark）の取得。iced は内部で追うがアプリへ渡す口が無い
+dark-light = "3"
+# 検索・置換の正規表現（§8.2）。**後戻りしない実装**を選ぶ。
+# fancy-regex（syntect が使う）は先読みが書けるが、書き方次第で
+# 10MB の文書に対して事実上終わらない照合になりうる
+regex = "1"
+# 日付・時刻の差し込み（TeraPad 相当）。**端末の時刻帯が要る**ため。
+# std だけでは地方時を出せない。既定の機能を切って clock だけ入れる
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# クリップボードの画像を読む（v2.1.0 R-17）。**iced のクリップボードは文字しか扱えない**。
+# 既定の機能は画像の読み書きだけで、ネットワークには出ない
+arboard = { version = "3.6", default-features = false, features = ["image-data"] }
+# PPTX に埋め込む字体の字と字形の対応を引く（v2.8.0 R-04）。印に使う字の送り幅を測るのにも使う（examples/check-marks.rs）。
+# **新しいクレートは増えない**（resvg が同じ版を使っている）
+ttf-parser = "0.25"
+# 画面の字体の補う先の並びを作り直す（v3 R-19。cosmic-text の Fallback が文字の種類を受け取る型）。**新しいクレートは増えない**（cosmic-text と同じ版）
+unicode-script = "0.5"
+
+# 窓のハンドルを取る（v2.1.3）。iced は窓の小さいアイコンしか設定しないので、
+# タスクバーの大きいアイコンを自分で設定する。**iced が使っているのと同じ版**
+[target.'cfg(windows)'.dependencies]
+raw-window-handle = "0.6"
+# 中継先を OS（WinHTTP）に聞く（v2.6.0 R-02。自動構成スクリプトも OS が評価する）。
+# ごみ箱へ入れる（v2.7.0 R-03。Win32_UI_Shell）。**新しいクレートは増えない**（ほかの依存がすでに同じ版を使っている）
+# 権限の要る場所への保存（v3 R-14。UAC で自分を起こして待つ。Win32_System_Threading・Win32_System_Registry（SHELLEXECUTEINFOW の欄の型））。
+# 開いているファイルの窓を前に出す（v3 R-15。前に出す権利を渡す。Win32_UI_WindowsAndMessaging）。
+# ジャンプリストを消す（v3 R-18。IApplicationDestinations を作る。Win32_System_Com）。
+# 強調色を OS から取る（v3 R-07。DwmGetColorizationColor。Win32_Graphics_Dwm）
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Networking_WinHttp", "Win32_UI_Shell", "Win32_System_Threading", "Win32_System_Registry", "Win32_UI_WindowsAndMessaging", "Win32_System_Com", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_SystemInformation", "Win32_Storage_FileSystem", "Wdk_System_SystemServices", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_LibraryLoader"] }
+# 印刷（v5.2.0 R-13。PDF を OS の描画で読み、Direct2D の印刷の口へ渡す）。COM と WinRT の型が要るので windows-sys では足りない。
+# **新しいクレートは増えない**（wgpu の gpu-allocator が同じ版を使っている）
+windows = { version = "0.58", features = [
+    "Data_Pdf",
+    "Foundation_Numerics",
+    "Storage_Streams",
+    "Win32_Foundation",
+    "Win32_Graphics_Direct2D_Common",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Imaging",
+    "Win32_Graphics_Printing_PrintTicket",
+    "Win32_Storage_Xps_Printing",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Memory",
+    "Win32_System_WinRT_Pdf",
+    "Win32_UI_Controls_Dialogs",
+    "Win32_UI_Shell",
+] }
+
+# Dock の「最近使った項目」へ知らせる（v3 R-18。NSDocumentController）。**新しいクレートは増えない**（winit が同じ版を使っている）
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSString", "NSURL"] }
+# 画面の上端の OS のメニューバー（v3 R-06）。試作（poc/v3-desktop-ui）と同じ版
+muda = "0.21"
+
+[dev-dependencies]
+# アイコンを作る例（examples/make-icons.rs）が SVG を絵にする。**本体のコードは使わない**（図は土台が描く）。版は土台と同じ（0.45 に留める理由は core/Cargo.toml）
+resvg = "0.45"
+
+[build-dependencies]
+# Windows の実行ファイルへアイコンと版数を埋める（B-2）。
+# **他の OS では何もしない**（build.rs が target_os を見る）
+embed-resource = "3"
+
+# Windows でウィンドウを透過させる（Acrylic）ために手を入れた iced_wgpu。違いと外し方は vendor/README.md
+[patch.crates-io]
+iced_wgpu = { path = "vendor/iced_wgpu" }
+
+# 計測は必ずリリース相当の最適化で行う（§9.4）
+# 試験と開発ビルドのデバッグ情報は**行番号だけ**にする。
+#
+# 既定（debug = 2）では、このクレートを 1 つの試験用実行ファイルへまとめる
+# ときに rustc が数 GB を要求し、手元の端末でコミット不足になって
+# `STATUS_STACK_BUFFER_OVERRUN` で落ちる（§10.39）。
+# 行番号があればパニックの場所は分かるため、失うものは少ない。
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.release]
+opt-level = 3
+# **普段は thin**（組み立ての速さを優先する）。配る物は下の `dist` で fat にする
+lto = "thin"
+codegen-units = 1
+strip = true
+
+# **配る物の組み方**（2026-10-16）。`cargo build --profile dist` で `target/<対象>/dist/` に出来る。
+#
+# release との違いは `lto = "fat"` だけ（下の大きさ優先の指定も引き継ぐ）。fat にすると
+# 実行ファイルが小さくなるが、組み立てが約 7.5 分から約 19.8 分に延びた（手元・-j 2）。
+# 普段の試験まで fat で組むと CI の実行分が延びるので、**配る物を組むときだけ**使う
+# （本体の CI は手で起動して Release を作るとき、公開側の CI はいつも）
+[profile.dist]
+inherits = "release"
+lto = "fat"
+
+# **画面の速さに関わらないものは、大きさを優先して最適化する**（2026-10-16）。
+#
+# Mermaid の図（merman 一式。実行ファイルの機械語の約半分）・数式・PDF の出力は、
+# 裏の糸か出力のときにしか動かない。編集・スクロール・プレビューの経路（iced・cosmic-text・
+# ropey・comrak・アプリ本体）は速さを優先したまま（opt-level = 3）にする
+[profile.release.package.merman]
+opt-level = "s"
+[profile.release.package.merman-core]
+opt-level = "s"
+[profile.release.package.merman-render]
+opt-level = "s"
+[profile.release.package.merman-elk-layered]
+opt-level = "s"
+[profile.release.package.merman-layout-elk]
+opt-level = "s"
+[profile.release.package.dugong]
+opt-level = "s"
+[profile.release.package.dugong-graphlib]
+opt-level = "s"
+[profile.release.package.manatee]
+opt-level = "s"
+[profile.release.package.lol_html]
+opt-level = "s"
+[profile.release.package.latex-rust]
+opt-level = "s"
+[profile.release.package.ratex-parser]
+opt-level = "s"
+[profile.release.package.ratex-layout]
+opt-level = "s"
+[profile.release.package.ratex-svg]
+opt-level = "s"
+[profile.release.package.ratex-lexer]
+opt-level = "s"
+[profile.release.package.krilla]
+opt-level = "s"
+[profile.release.package.subsetter]
+opt-level = "s"

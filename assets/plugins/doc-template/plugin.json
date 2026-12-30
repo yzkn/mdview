@@ -1,0 +1,32 @@
+{
+  "id": "tools.doc-template",
+  "name": "文書テンプレートと必須項目の検査",
+  "version": "1.0.0",
+  "apiVersion": 2,
+  "description": "議事録・設計書・障害報告・ADR・手順書などのひな形を挿入し、必須の章・空欄・「TBD」の残りを検査する",
+  "enabledByDefault": false,
+  "main": "main.js",
+  "permissions": ["document.read", "document.write"],
+  "contributes": {
+    "commands": [
+      { "id": "tools.doc-template.insert", "title": "テンプレートを挿入…" },
+      { "id": "tools.doc-template.check", "title": "必須項目を検査する" }
+    ],
+    "settings": [
+      { "key": "author", "title": "作成者の初期値" },
+      {
+        "key": "placeholders",
+        "title": "書き残しとみなす語",
+        "type": "multiline",
+        "default": "TBD\nTODO\nFIXME\nXXX\n未定\n要確認\n後日記載\n〇〇\n○○",
+        "description": "1 行に 1 語"
+      },
+      {
+        "key": "custom",
+        "title": "自分のテンプレート",
+        "type": "multiline",
+        "description": "「=== 名前」の行で始めて、続けて本文を書きます。{{title}}・{{author}}・{{date}} は置き換わります。見出し 2 が必須の章になり、「（任意）」を付けた章は省けます"
+      }
+    ]
+  }
+}

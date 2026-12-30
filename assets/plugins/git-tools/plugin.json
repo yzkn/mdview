@@ -1,0 +1,24 @@
+{
+  "id": "tools.git-tools",
+  "name": "Git 連携",
+  "version": "1.0.0",
+  "apiVersion": 2,
+  "description": "コミット履歴から変更履歴の下書きを作る。最終更新日と更新者を frontmatter に書く。版の間で変わった見出しを一覧にする。Git と Python 3.9 以降が必要",
+  "enabledByDefault": false,
+  "process": { "command": "python", "args": ["git_tools.py"] },
+  "permissions": ["document.read", "document.write"],
+  "contributes": {
+    "commands": [
+      { "id": "tools.git-tools.changelog", "title": "コミット履歴から変更履歴の下書きを挿入…" },
+      { "id": "tools.git-tools.frontmatter", "title": "最終更新日と更新者を frontmatter に記入する" },
+      { "id": "tools.git-tools.headings", "title": "前の版から変わった見出しを一覧にする…" },
+      { "id": "tools.git-tools.history", "title": "この文書の変更履歴を表示する" }
+    ],
+    "settings": [
+      { "key": "dateKey", "title": "更新日を書く frontmatter の項目", "default": "updated" },
+      { "key": "authorKey", "title": "更新者を書く frontmatter の項目（空にすると書かない）", "default": "author" },
+      { "key": "hashes", "title": "変更履歴にコミットのハッシュを付ける", "type": "boolean", "default": false },
+      { "key": "chores", "title": "変更履歴に chore・test・ci・style・build も含める", "type": "boolean", "default": false }
+    ]
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "id": "tools.table-calc",
+  "name": "表の計算",
+  "version": "1.0.0",
+  "apiVersion": 2,
+  "description": "Markdown の表に、合計・平均・列どうしの計算を書き込む。元の値を直したら計算し直せる",
+  "enabledByDefault": false,
+  "main": "main.js",
+  "permissions": ["document.read", "document.write"],
+  "contributes": {
+    "commands": [
+      { "id": "tools.table-calc.update", "title": "表を計算し直す" },
+      { "id": "tools.table-calc.total", "title": "キャレットの表に集計の行を追加…" },
+      { "id": "tools.table-calc.column", "title": "キャレットの表に計算の列を追加…" },
+      { "id": "tools.table-calc.help", "title": "計算式の書き方を表示" }
+    ],
+    "keybindings": [{ "command": "tools.table-calc.update", "key": "Ctrl+Alt+E" }],
+    "snippets": [
+      {
+        "name": "計算する表",
+        "prefix": "calc",
+        "body": "| 品目 | 単価 | 数量 | 金額 |\n| --- | ---: | ---: | ---: |\n| ${1:品目} | ${2:1,000} | ${3:1} |  |\n\n<!-- calc\n金額 = 単価 * 数量\n小計: 金額 = sum\n消費税: 金額 = floor(小計 * 0.1)\n合計: 金額 = 小計 + 消費税\n-->\n$0"
+      }
+    ],
+    "settings": [
+      { "key": "digits", "title": "小数点以下の桁数の上限", "type": "number", "default": 2 },
+      {
+        "key": "thousands",
+        "title": "桁区切りのコンマ",
+        "type": "select",
+        "options": ["元の表に合わせる", "常に付ける", "付けない"]
+      }
+    ]
+  }
+}

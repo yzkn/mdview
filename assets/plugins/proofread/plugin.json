@@ -1,0 +1,48 @@
+{
+  "id": "tools.proofread",
+  "name": "日本語の校正",
+  "version": "1.0.0",
+  "apiVersion": 2,
+  "description": "表記ゆれ・文体の混在・長い文・ら抜き言葉・二重否定・全角英数字などを検出し、直せるものはまとめて修正する",
+  "enabledByDefault": false,
+  "main": "main.js",
+  "permissions": ["document.read", "document.write"],
+  "contributes": {
+    "commands": [
+      { "id": "tools.proofread.check", "title": "文書を校正する" },
+      { "id": "tools.proofread.fix", "title": "直せる指摘をまとめて修正する" }
+    ],
+    "keybindings": [{ "command": "tools.proofread.check", "key": "Ctrl+Alt+J" }],
+    "menus": {
+      "editor/context": [{ "command": "tools.proofread.check" }],
+      "preview/context": [{ "command": "tools.proofread.check" }]
+    },
+    "settings": [
+      {
+        "key": "dictionary",
+        "title": "表記の辞書",
+        "type": "multiline",
+        "description": "1 行に「直す表記 => 正しい表記」。# で始まる行は無視。/正規表現/ => 置換 も書けます。正しい表記を空にすると、指摘だけして修正しません",
+        "default": "サーバ => サーバー\nユーザ => ユーザー\nコンピュータ => コンピューター\nフォルダ => フォルダー\nブラウザー => ブラウザ\n/(?<!上)出来(?=る|ま|な|た|て|れ)/ => でき\n下さい => ください\n致します => いたします\n頂き => いただき\n頂く => いただく\n宜しく => よろしく\n有難う => ありがとう\n是非 => ぜひ\n予め => あらかじめ\n但し => ただし\n及び => および\n又は => または\n既に => すでに"
+      },
+      {
+        "key": "style",
+        "title": "本文の文体",
+        "type": "select",
+        "options": ["多いほうにそろえる", "です・ます", "だ・である", "確認しない"]
+      },
+      { "key": "maxLength", "title": "1 文の長さの上限（文字）", "type": "number", "default": 100, "description": "0 にすると確認しません" },
+      { "key": "maxCommas", "title": "1 文の読点の上限", "type": "number", "default": 4, "description": "0 にすると確認しません" },
+      {
+        "key": "spacing",
+        "title": "全角文字と半角英数字の間の空白",
+        "type": "select",
+        "options": ["確認しない", "空ける", "空けない"]
+      },
+      { "key": "width", "title": "全角の英数字と半角カタカナを指摘する", "type": "boolean", "default": true },
+      { "key": "grammar", "title": "ら抜き言葉・二重否定・冗長な表現を指摘する", "type": "boolean", "default": true },
+      { "key": "variants", "title": "文書の中の長音の表記ゆれを指摘する", "type": "boolean", "default": true },
+      { "key": "ignore", "title": "指摘しない語", "type": "multiline", "description": "1 行に 1 語。この語に重なる指摘を出しません" }
+    ]
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "id": "tools.office",
+  "name": "Word・Excel との変換",
+  "version": "1.0.0",
+  "apiVersion": 2,
+  "description": "Word への出力（ひな形の書式を適用）、Word・Excel からの取り込み、表の Excel への書き出し。Python 3.9 以降が必要。Word の変換には Pandoc も必要",
+  "enabledByDefault": false,
+  "process": { "command": "python", "args": ["office.py"] },
+  "permissions": ["document.read", "document.write"],
+  "contributes": {
+    "commands": [
+      { "id": "tools.office.export-docx", "title": "Word に出力…" },
+      { "id": "tools.office.export-xlsx", "title": "表を Excel に書き出す…" },
+      { "id": "tools.office.import", "title": "Word・Excel から取り込む…" }
+    ],
+    "settings": [
+      { "key": "pandoc", "title": "Pandoc の実行ファイル（省略すると PATH から探す）", "type": "file" },
+      {
+        "key": "reference",
+        "title": "Word のひな形",
+        "type": "file",
+        "extensions": ["docx"],
+        "description": "この文書のスタイル・余白・ヘッダーを使って出力します"
+      },
+      { "key": "toc", "title": "Word に目次を付ける", "type": "boolean", "default": false },
+      { "key": "numbers", "title": "Word の見出しに番号を付ける", "type": "boolean", "default": false },
+      {
+        "key": "remoteImages",
+        "title": "Web 上の画像を取得して埋め込む",
+        "type": "boolean",
+        "default": false,
+        "description": "オフのときは、Web 上の画像をリンクに置き換えて、外部へ接続しません"
+      }
+    ]
+  }
+}

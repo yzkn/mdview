@@ -1,0 +1,3 @@
+# 上流（iced）の書式。`cargo fmt --all` が本体の書式に書き換えないように置く
+edition = "2024"
+max_width = 80

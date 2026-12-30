@@ -1,0 +1,55 @@
+{
+  "id": "tools.redact",
+  "name": "機密情報の検出とマスク",
+  "version": "1.0.0",
+  "apiVersion": 2,
+  "description": "メールアドレス・電話番号・IP アドレス・API キー・カード番号などを検出し、仮名や伏せ字に置き換える。仮名は元に戻せる",
+  "enabledByDefault": false,
+  "main": "main.js",
+  "permissions": ["document.read", "document.write"],
+  "contributes": {
+    "commands": [
+      { "id": "tools.redact.check", "title": "機密情報を検出する" },
+      { "id": "tools.redact.mask", "title": "見つかった機密情報をすべてマスクする" },
+      { "id": "tools.redact.selection", "title": "選択範囲の機密情報をマスクする" },
+      { "id": "tools.redact.restore", "title": "仮名を元の値に戻す" }
+    ],
+    "keybindings": [{ "command": "tools.redact.check", "key": "Ctrl+Alt+M" }],
+    "menus": {
+      "editor/context": [
+        { "command": "tools.redact.selection", "when": "editorHasSelection" },
+        { "command": "tools.redact.restore" }
+      ]
+    },
+    "settings": [
+      {
+        "key": "style",
+        "title": "置き換え方",
+        "type": "select",
+        "options": ["仮名（[メール1]）", "種類だけ（[メール]）", "伏せ字（●●●●）"],
+        "description": "仮名は、同じ値に同じ番号を付けます。アプリを終了するまでは「仮名を元の値に戻す」で戻せます"
+      },
+      {
+        "key": "words",
+        "title": "伏せる語",
+        "type": "multiline",
+        "description": "社名・人名・製品名など。1 行に 1 語。「株式会社〇〇 => A社」と書くと、その語に置き換えます"
+      },
+      {
+        "key": "allow",
+        "title": "伏せない語",
+        "type": "multiline",
+        "default": "example.com\nexample.jp\n127.0.0.1\n0.0.0.0",
+        "description": "1 行に 1 語。この語を含む値は検出しません"
+      },
+      { "key": "email", "title": "メールアドレス", "type": "boolean", "default": true },
+      { "key": "phone", "title": "電話番号", "type": "boolean", "default": true },
+      { "key": "ip", "title": "IP アドレス", "type": "boolean", "default": true },
+      { "key": "host", "title": "業務のホスト名と UNC パス（.local・.internal・\\\\サーバー名）", "type": "boolean", "default": true },
+      { "key": "secret", "title": "API キー・パスワード・秘密鍵", "type": "boolean", "default": true },
+      { "key": "card", "title": "カード番号", "type": "boolean", "default": true },
+      { "key": "mynumber", "title": "マイナンバー（個人番号）", "type": "boolean", "default": true },
+      { "key": "address", "title": "郵便番号と住所", "type": "boolean", "default": true }
+    ]
+  }
+}

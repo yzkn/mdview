@@ -1,0 +1,30 @@
+{
+  "id": "sample.color-tools",
+  "name": "見本（配色づくり）",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "description": "色見本のブロック・2 色のコントラスト比・文書の色の一覧・配色の定義の雛形。自分の配色を作るときの手伝い",
+  "enabledByDefault": false,
+  "main": "main.js",
+  "permissions": ["document.read"],
+  "contributes": {
+    "commands": [
+      { "id": "sample.color-tools.contrast", "title": "選んだ 2 色のコントラスト比を見る" },
+      { "id": "sample.color-tools.list", "title": "文書の色を一覧にする" },
+      {
+        "id": "sample.color-tools.skeleton",
+        "title": "配色の定義の雛形を入れる",
+        "snippet": "```json\n{\n  \"name\": \"${1:新しい配色}\",\n  \"base\": \"${2:light}\",\n  \"colors\": {\n    \"ui.background\": \"#ffffff\",\n    \"ui.text\": \"#1f2328\",\n    \"ui.primary\": \"#0969da\",\n    \"editor.heading\": \"#0550ae\",\n    \"editor.emphasis\": \"#8250df\",\n    \"editor.code\": \"#116329\",\n    \"editor.link\": \"#0969da\",\n    \"editor.quote\": \"#57606a\",\n    \"editor.marker\": \"#6e7781\",\n    \"preview.heading\": \"#0550ae\",\n    \"preview.link\": \"#0969da\",\n    \"preview.emphasis\": \"#8250df\",\n    \"preview.code_background\": \"#f6f8fa\",\n    \"preview.keyword\": \"#cf222e\",\n    \"preview.string\": \"#0a3069\",\n    \"preview.comment\": \"#6e7781\",\n    \"preview.number\": \"#0550ae\",\n    \"preview.type\": \"#953800\",\n    \"preview.function\": \"#8250df\",\n    \"preview.table_rule\": \"#d0d7de\",\n    \"preview.quote_rule\": \"#d0d7de\"\n  }\n}\n```\n$0"
+      }
+    ],
+    "snippets": [
+      { "name": "色見本のブロック", "prefix": "colors", "body": "```colors\n#1f2328 文字\n#ffffff 背景\n#0969da 強調色\n$0\n```\n" }
+    ],
+    "codeBlocks": [{ "language": "colors" }],
+    "menus": {
+      "editor/context": [
+        { "command": "sample.color-tools.contrast", "when": "editorHasSelection" }
+      ]
+    }
+  }
+}

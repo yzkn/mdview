@@ -1,0 +1,25 @@
+{
+  "id": "tools.chart",
+  "name": "データからグラフ",
+  "version": "1.0.0",
+  "apiVersion": 2,
+  "description": "```chart のブロックに CSV か表を書くと、棒・積み上げ・横棒・折れ線・面・散布図のグラフを描く",
+  "enabledByDefault": false,
+  "main": "main.js",
+  "permissions": ["document.read", "document.write"],
+  "contributes": {
+    "commands": [
+      { "id": "tools.chart.insert", "title": "キャレットの表からグラフを作成…" },
+      { "id": "tools.chart.help", "title": "グラフの書き方を表示" }
+    ],
+    "codeBlocks": [{ "language": "chart" }],
+    "menus": { "editor/context": [{ "command": "tools.chart.insert" }] },
+    "snippets": [
+      {
+        "name": "グラフ（棒と折れ線）",
+        "prefix": "chart",
+        "body": "```chart\ntype: ${1:bar}\ntitle: ${2:月別の売上}\nunit: ${3:万円}\n月, 売上, 費用\n4月, 120, 80\n5月, 150, 90\n6月, 135, 85\n```\n$0"
+      }
+    ]
+  }
+}

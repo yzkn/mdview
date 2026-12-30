@@ -1,0 +1,799 @@
+name: CI
+
+# 検査（書式・Lint・試験）と、**配布物を組んで包む**ところまで（2026-10-13）。
+#
+# **3 OS で配るので 3 OS で検査する。** 環境の既定値（文字コード・ツールの版）は
+# OS ごとに違い、手元の 1 台では気づけない。
+#
+# **配布物はここで組み、版数が新しければタグを打って Release まで作る**（2026-10-13）。
+#
+#   - `check`（3 OS）: 検査 → 組む → GUI 試験 → 包む・煙試験 → 成果物 `dist-<OS>`
+#   - `release`（main への push のときだけ）: `Cargo.toml` の版の `v<版数>` が
+#     まだ無ければ、同じ実行の `dist-*` を載せてタグと Release を作る。
+#     **版数を上げていない push ではリリースしない**
+#
+#   - 以前は CI と Release がそれぞれ 3 OS で組んでいた（リリースのたびに 2 回ずつ）
+#   - **試験を通った実行ファイルそのものを配る。** 別に組み直すと、試験したものと
+#     配るものが別のビルドになる
+#   - 包むぶん CI は長くなるが、公開側へ push するのはリリースのときだけなので許す
+#   - **承認は挟まない**（配る速さを優先する）。問題があれば Release を下書きに戻す
+#     （docs/release.md「下書きに戻す」）
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# **打ち切るのは PR だけ**（2026-10-13）。main への push で打ち切ると、release ジョブが
+# タグを打ったあと・成果物を載せている途中で止まり、「タグはあるのに Release が無い／欠けている」
+# 状態が残る。次の push は「配布済み」と見て何もしないので、**直らないまま**になる。
+# 公開側へ push するのはリリースのときだけなので、順に待っても困らない
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: 検査と組み立て（${{ matrix.label }}）
+    runs-on: ${{ matrix.os }}
+    strategy:
+      # **1 つ失敗しても他は続ける。** どの OS が駄目なのかを一度に知りたい。
+      # Linux や macOS が落ちても、Windows の配布物があれば release ジョブは配る
+      fail-fast: false
+      matrix:
+        include:
+          # **ubuntu-latest にしない**（2026-10-13）。Linux の実行ファイルは組んだ環境の
+          # glibc 以上を要求する（24.04 で組むと glibc 2.39 以上）。latest が新しい Ubuntu に
+          # 切り替わった日に要求が上がり、まっさらな環境の起動試験（Debian 13 = glibc 2.41）と
+          # 利用者の手元（Ubuntu 24.04 など）で起動できなくなる。上げるときは README の
+          # 「動く環境」と一緒に、意図して上げる
+          - os: ubuntu-24.04
+            label: linux-x86_64
+            target: x86_64-unknown-linux-gnu
+            binary: mdview
+          - os: windows-latest
+            label: windows-x86_64
+            target: x86_64-pc-windows-msvc
+            binary: mdview.exe
+          # **macOS は Apple Silicon だけ作る。**
+          # Intel Mac 向けは、必要になった時点で足す
+          - os: macos-latest
+            label: macos-aarch64
+            target: aarch64-apple-darwin
+            binary: mdview
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # **Linux のランナーの空きを広げる**（2026-10-20）。1 つのジョブで dist・dev・test の 3 通りに
+      # 組み、deb と AppImage を包み、まっさらな環境（docker）で入れて試すため、2026-10-19 の
+      # 本体の手動起動で「まっさらな環境で deb を起動する」の段が空き 61 MB で落ちた。
+      # ランナーに入っていて使わない道具（.NET・Android・GHC・CodeQL）を消す（20 GB 以上空く見込み。前後の df で確かめる）
+      - name: ランナーの空きを広げる（Linux）
+        if: runner.os == 'Linux'
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+
+      - name: Rust ツールチェーンを用意する
+        # **版は rust-toolchain.toml で固定している。** `stable` のままにすると
+        # 手元と CI が別の版になり、clippy の指摘が増えた版で CI だけが落ちる
+        run: |
+          rustup show
+          rustup component add rustfmt clippy
+          rustup target add ${{ matrix.target }}
+
+      - name: Linux のビルド依存を入れる
+        if: runner.os == 'Linux'
+        # iced（wgpu / winit）が X11 と Wayland のヘッダを要求する
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libx11-dev libxkbcommon-dev pkg-config
+
+      # **同梱フォントはリポジトリに無い**（21.56MB あるため。assets/README.md）。
+      # 版を固定してあるので、鍵にはその取得スクリプトを使う
+      - name: 同梱フォントのキャッシュ
+        id: fonts
+        uses: actions/cache@v6
+        with:
+          path: assets/fonts
+          key: fonts-${{ hashFiles('tools/fetch-fonts.py') }}
+
+      - name: 同梱フォントを取得する
+        if: steps.fonts.outputs.cache-hit != 'true'
+        # 配布 zip は計 514MB あるが、必要な 4 エントリだけを Range 要求で取る
+        # （12.8MB）。取得後は SHA256 で照合する
+        run: python tools/fetch-fonts.py
+
+      - name: 同梱フォントを確認する
+        # キャッシュから復元した場合もここを通す。欠けたままビルドすると
+        # include_bytes! で落ち、原因が分かりにくい
+        run: python tools/fetch-fonts.py --check
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      # **作ったアイコンを使い回す**（2026-10-20。B 案）。材料（SVG・作る example・依存の版）が
+      # 同じなら、できるものも同じ。当たれば example を組む・つなぐ（fat LTO）時間を丸ごと省く
+      - name: アイコンのキャッシュ
+        id: icons
+        uses: actions/cache@v6
+        with:
+          path: assets/icons
+          key: icons-${{ runner.os }}-${{ hashFiles('assets/icon.svg', 'assets/icon-small.svg', 'assets/icon-doc.svg', 'examples/make-icons.rs', 'Cargo.lock') }}
+
+      # **検査より先に作る。** `build.rs` が Windows の実行ファイルへ埋めるため、
+      # この時点で `assets/icons/mdview.ico` が要る。無いと黙って埋めずに通り、
+      # アイコンと版数の無い実行ファイルを試験していた。
+      # **ビルドと同じ `dist` で作る。** example も本体の依存を全部組むので、組み方が違うと依存を
+      # 2 回組む（release で作っていたとき、Windows で約 13 分余計にかかった。2026-10-16）
+      - name: アイコンを作る
+        if: steps.icons.outputs.cache-hit != 'true'
+        run: cargo run --profile dist --target ${{ matrix.target }} --example make-icons
+
+      - name: 書式
+        run: cargo fmt --all --check
+
+      - name: Lint
+        # **土台（core/）も見る**（v3 R-01 で作業場を 2 つのクレートにした。--workspace が無いと本体しか見ない）
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: テスト
+        # レイアウト層は描画層に依存しないため、ウィンドウ無しで試験できる。
+        # **画面の見た目は CI では確かめられない**（字形・IME・滑らかさ）
+        run: cargo test --workspace
+
+      - name: macOS の起動用を型検査する
+        # Finder から開いたファイルを受け取る小さなアプリ（v2.1.0 R-08）。
+        # **Swift は macOS でしか試せない**ので、ここで書き損じを拾う
+        if: runner.os == 'macOS'
+        run: swiftc -typecheck packaging/macos/launcher/main.swift
+
+      # **配るものと同じ組み方で組む**（`--target` 付き）。GUI 試験もこれを試す。
+      # **`dist` で組む**（2026-10-16。Cargo.toml。release に fat LTO を足したもの。実行ファイルが
+      # 小さくなる代わりに組み立てが延びる。ここは毎回包んで配りうるので、いつも dist）
+      - name: ビルド
+        run: cargo build --profile dist --target ${{ matrix.target }}
+
+      # --- GUI 試験（v2.1.0） ---
+      #
+      # 試験用の操作口（`--automation`）で、要件の項目を 1 つずつ確かめる
+      # （docs/GUI自動テストの方針.md）。**窓が要る**ので、Linux は仮想の画面（Xvfb）で動かす。
+      # Windows でしか確かめられない項目（最前面・作業領域）は、他の OS では「未確認」と出る
+      - name: Linux の仮想の画面を用意する
+        if: runner.os == 'Linux'
+        # **xvfb だけでは窓が出ない。** winit は X11 で動くとき libxkbcommon-x11 を
+        # 実行時に読み込む（dlopen）。ビルド依存の libxkbcommon-dev には含まれず、
+        # ランナーにも入っていないため、起動直後に落ちて全項目が失敗していた
+        run: sudo apt-get install -y xvfb libxkbcommon-x11-0
+
+      - name: GUI 試験（要件の確認）
+        shell: bash
+        env:
+          EXE: target/${{ matrix.target }}/dist/${{ matrix.binary }}
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a -s "-screen 0 1920x1080x24" python3 tools/automation/spec_test.py --exe "$EXE" --shots gui-shots
+          else
+            python tools/automation/spec_test.py --exe "$EXE" --shots gui-shots
+          fi
+
+      - name: GUI 試験の画面写真を残す
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: gui-shots-${{ matrix.label }}
+          path: gui-shots
+          if-no-files-found: ignore
+
+      # --- 配布物を組む（Release はこれを載せる） ---
+      - name: 名前を付けて集める
+        shell: bash
+        # 受け取った側が「どれを落とせばよいか」で迷わないよう、名前に OS と CPU を入れる
+        run: |
+          version=$(grep -m1 '^version' Cargo.toml | cut -d '"' -f 2)
+          mkdir -p dist
+          name="mdview-${version}-${{ matrix.label }}"
+          source="target/${{ matrix.target }}/dist/${{ matrix.binary }}"
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            cp "$source" "dist/${name}.exe"
+          else
+            cp "$source" "dist/${name}"
+            chmod +x "dist/${name}"
+          fi
+          ls -la dist
+
+      # --- Linux の包み（B-5） ---
+      #
+      # **`bash` を頭に付けて呼ぶ。** 実行ビットに頼らない。
+      # Windows では実行ビットを持てず、`git add` で 100644 になる。
+      # 実際、2026-10-05 の v2.0.0 で 3 OS すべてが
+      # `Permission denied`（終了コード 126）で落ちた。
+      # 索引の実行ビットも立て直したが、**公開用の複製を作り直すと再び失われる**
+      # ため、呼び方のほうで断つ。
+      - name: deb を組む
+        if: runner.os == 'Linux'
+        run: |
+          bash packaging/linux/build-deb.sh \
+            "target/${{ matrix.target }}/dist/mdview" dist
+
+      - name: AppImage を組む
+        if: runner.os == 'Linux'
+        run: |
+          bash packaging/linux/build-appimage.sh \
+            "target/${{ matrix.target }}/dist/mdview" dist
+
+      # **入れて・起動して・消せるかを確かめる**（B-8）
+      - name: deb の煙試験
+        if: runner.os == 'Linux'
+        run: |
+          set -eu
+          package=$(ls dist/*.deb)
+          echo "試す: $package"
+          # **`dpkg -i` ではなく `apt-get install ./…` で入れる。** 受け取った側と同じ経路にする。
+          # `dpkg` は足りない依存を取りに行かず、ランナーに無い依存
+          # （v2.1.1 で足した libxkbcommon-x11-0）で設定に失敗していた
+          sudo apt-get update >/dev/null
+          sudo apt-get install -y "./$package"
+
+          # 依存の漏れはここでは分からない（ランナーには大抵のものが入っている）。
+          # 次の「まっさらな環境で deb を起動する」が見る
+          echo "依存: $(dpkg-deb -f "$package" Depends)"
+
+          test -x /usr/bin/mdview || { echo "入ったはずの実行ファイルが無い"; exit 1; }
+          version=$(/usr/bin/mdview --version)
+          echo "起動できた: $version"
+          expected="mdview $(grep -m1 '^version' Cargo.toml | cut -d '"' -f 2)"
+          [ "$version" = "$expected" ] || { echo "版数が違う: $version（期待: $expected）"; exit 1; }
+
+          # **メニューの定義が妥当か確かめる。** 壊れていると一覧に出ない
+          sudo apt-get install -y desktop-file-utils >/dev/null
+          desktop-file-validate /usr/share/applications/mdview.desktop
+
+          sudo dpkg -r mdview
+          test ! -e /usr/bin/mdview || { echo "消したはずの実行ファイルが残っている"; exit 1; }
+          echo "入れて・起動して・消せた"
+
+      # **まっさらな環境に依存だけを入れ、窓を出して描けるかを見る。**
+      #
+      # 上の煙試験は `--version` だけで窓を出さないうえ、ランナーには大抵の
+      # ライブラリが入っている。winit が実行時に読み込む（dlopen）ものが Depends から
+      # 漏れていても通ってしまい、v2.1.1 で 2 度、利用者の手元で落ちる形で踏んだ
+      # （libxkbcommon-x11・libXcursor ほか）。
+      #
+      # **Debian 13 に固定する**（stable は版が変わると glibc と包みの名前が変わる）。
+      #
+      # `--no-install-recommends` で **Depends だけ**を入れる。2 段に分ける:
+      #
+      #   1. `.deb` だけを入れて、実行時に読み込むライブラリがそろっているかを見る。
+      #      **xvfb より先に見る。** xvfb は libX11・libX11-xcb を連れてくるので、
+      #      後から見ると漏れが隠れる。Wayland 用は起動の試験では読み込まれないので、
+      #      ここでしか捕まえられない
+      #   2. xvfb を入れ、窓を出して描けるかを見る
+      #
+      # 2026-10-09 に手元の podman で、v2.1.1 の deb が 1 で 4 つの漏れを指摘して落ち、
+      # 依存を足すと通ること、GPU 系を消しても CPU 描画で 2 が通ることを確かめた
+      #
+      # **`--init` を外さない。** 外すと `bash -c` が最後の `xvfb-run` を exec して
+      # PID 1 にし、Xvfb の準備完了の合図（SIGUSR1）が届かずに永久に待つ
+      # （手元で 19 分止まった。2026-10-09）。止まっても早く切れるよう上限も置く
+      - name: まっさらな環境で deb を起動する
+        if: runner.os == 'Linux'
+        timeout-minutes: 10
+        run: |
+          set -eu
+          package=$(ls dist/*.deb)
+          version=$(grep -m1 '^version' Cargo.toml | cut -d '"' -f 2)
+          docker run --rm --init -v "$PWD:/w" -w /w -e PACKAGE="$package" -e VERSION="$version" \
+            -e PYTHONDONTWRITEBYTECODE=1 \
+            debian:13-slim bash -euc '
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update -qq
+              apt-get install -y -qq --no-install-recommends "./$PACKAGE" >/dev/null
+              bash packaging/linux/check-runtime-libs.sh
+              apt-get install -y -qq --no-install-recommends xvfb xauth python3 >/dev/null
+              xvfb-run -a -s "-screen 0 1280x800x24" \
+                python3 tools/automation/launch_check.py /usr/bin/mdview "$VERSION"'
+
+      - name: AppImage の煙試験
+        if: runner.os == 'Linux'
+        run: |
+          set -eu
+          package=$(ls dist/*.AppImage)
+          echo "試す: $package"
+          # runner に FUSE が無いので展開して動かす
+          APPIMAGE_EXTRACT_AND_RUN=1 "$package" --version
+
+      # --- macOS の包み（B-6） ---
+      - name: dmg を組む
+        if: runner.os == 'macOS'
+        run: |
+          bash packaging/macos/build-dmg.sh \
+            "target/${{ matrix.target }}/dist/mdview" dist
+
+      - name: dmg の煙試験
+        if: runner.os == 'macOS'
+        run: |
+          set -eu
+          package=$(ls dist/*.dmg)
+          echo "試す: $package"
+          mount=$(mktemp -d)
+          hdiutil attach "$package" -mountpoint "$mount" -nobrowse -quiet
+
+          app="$mount/mdview.app"
+          test -d "$app" || { echo "バンドルが無い"; exit 1; }
+          editor="$app/Contents/Helpers/mdview.app"
+          test -x "$app/Contents/MacOS/mdview" || { echo "起動用が無い"; exit 1; }
+          test -x "$editor/Contents/MacOS/mdview" || { echo "本体が無い"; exit 1; }
+          test -f "$app/Contents/Resources/mdview.icns" || { echo "アイコンが無い"; exit 1; }
+          # **plist が壊れていないか確かめる。** 壊れていると起動すらしない
+          plutil -lint "$app/Contents/Info.plist"
+          plutil -lint "$editor/Contents/Info.plist"
+          # **本体は別のバンドル ID**（同じだと Finder の開く要求が本体へ行く。R-08）
+          outer=$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")
+          inner=$(plutil -extract CFBundleIdentifier raw "$editor/Contents/Info.plist")
+          [ "$outer" != "$inner" ] || { echo "バンドル ID が同じ: $outer"; exit 1; }
+          # 本体を直に、そして起動用越しに（引数があれば本体に置き換わる）
+          "$editor/Contents/MacOS/mdview" --version
+          "$app/Contents/MacOS/mdview" --version | grep -q "^mdview " \
+            || { echo "起動用が本体へ引数を渡せない"; exit 1; }
+
+          hdiutil detach "$mount" -quiet
+          echo "開いて・起動できた"
+
+      # --- Windows のインストーラ（B-3） ---
+      #
+      # **署名しない**（§27.4）。受け取った側の警告の外し方は Release の
+      # 説明文に入れる
+      - name: Inno Setup を入れる
+        if: runner.os == 'Windows'
+        run: choco install innosetup -y --no-progress
+
+      - name: インストーラを組む
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          packaging/windows/build-installer.ps1 `
+            -SourceExe "target/${{ matrix.target }}/dist/mdview.exe" `
+            -OutputDir dist
+
+      # **入れて・起動して・消せるかを確かめる**（B-8）。
+      # ここを作らないと、壊れたインストーラをそのまま配ることになる。
+      # 画面が無いので、起動の確認は `--version` で行う
+      - name: 入れて消す煙試験
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist/*-setup.exe | Select-Object -First 1
+          Write-Host "試す: $($setup.Name)"
+
+          Start-Process -FilePath $setup.FullName `
+            -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
+          $exe = "$env:LOCALAPPDATA\Programs\mdview\mdview.exe"
+          if (-not (Test-Path $exe)) { throw "入ったはずの $exe が無い" }
+
+          # **答えは .NET の Process で、標準出力をつないで受け取る。**
+          #
+          # 本体（mdview.exe）は v2.1.3 から GUI のアプリなので、`$v = & $exe --version` では
+          # PowerShell が標準出力をつながずに起こし、答えが空（null）になる。しかも
+          # `$null -notmatch '...'` は偽に見えるため、版数の確認をすり抜けていた
+          # （公開側の CI で、mdview.com との比べで初めて落ちた）
+          function Get-Answer([string]$Path, [string]$Argument) {
+            $info = New-Object System.Diagnostics.ProcessStartInfo
+            $info.FileName = $Path
+            $info.Arguments = $Argument
+            $info.UseShellExecute = $false
+            $info.RedirectStandardOutput = $true
+            $info.CreateNoWindow = $true
+            $process = [System.Diagnostics.Process]::Start($info)
+            $out = $process.StandardOutput.ReadToEnd()
+            $process.WaitForExit()
+            if ($process.ExitCode -ne 0) { throw "$Path $Argument が終了コード $($process.ExitCode) で終わった" }
+            return $out.Trim()
+          }
+
+          # **版数は完全に一致するかで見る**（空や別の版をすり抜けさせない）
+          $expected = "mdview " + ((Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"(.+)"' |
+            Select-Object -First 1).Matches[0].Groups[1].Value)
+          $version = Get-Answer $exe '--version'
+          Write-Host "起動できた: $version"
+          if ($version -ne $expected) { throw "版数が違う: [$version]（期待: $expected）" }
+
+          # **端末用の入口（mdview.com）も入っていて、答えを返すか**（v2.1.3）。
+          # 本体は GUI のアプリなので、端末で打つとこちらが起きる
+          $console = "$env:LOCALAPPDATA\Programs\mdview\mdview.com"
+          if (-not (Test-Path $console)) { throw "入ったはずの $console が無い" }
+          $answer = Get-Answer $console '--version'
+          Write-Host "端末用の入口: $answer"
+          if ($answer -ne $expected) { throw "mdview.com の答えが違う: [$answer]（期待: $expected）" }
+
+          $uninstall = Get-ChildItem "$env:LOCALAPPDATA\Programs\mdview\unins*.exe" |
+            Select-Object -First 1
+          Start-Process -FilePath $uninstall.FullName `
+            -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
+          # **消えるまで待つ**（最大 60 秒）。Inno Setup のアンインストーラは自分を一時フォルダへ
+          # 写してすぐ戻るので、`-Wait` が効かない。決まった秒数だけ待つと、遅いランナーでは
+          # 消える前に見て落ちる
+          $deadline = (Get-Date).AddSeconds(60)
+          while (((Test-Path $exe) -or (Test-Path $console)) -and (Get-Date) -lt $deadline) {
+            Start-Sleep -Seconds 2
+          }
+          if (Test-Path $exe) { throw "消したはずの $exe が 60 秒たっても残っている" }
+          if (Test-Path $console) { throw "消したはずの $console が 60 秒たっても残っている" }
+          Write-Host "入れて・起動して・消せた"
+
+      # **release ジョブと release.yml はこの名前で探す。** 変えるなら両方とも直す
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-${{ matrix.label }}
+          path: dist/*
+          if-no-files-found: error
+
+  # **モバイル版**（v3 R-03）。Android は署名した APK を `dist-android` に置き、Release に載せる。
+  # iOS は実機向けの `.ipa`（ad-hoc 署名だけ）を `dist-ios` に置き、Release に載せる（v3.1.1）。
+  # そのままでは入らず、入れる人が無料の Apple ID で署名し直す（Apple の開発者登録は要らない）。
+  #
+  # - **署名の鍵は Actions の秘密に置く**（リポジトリには置かない）。秘密が無い実行（PR など）は
+  #   署名せず、Release にも載せない（`dist-android` を作らない）
+  # - 本体（PC 版）の `check` とは別に動く。落ちても PC 版の配布は止めない
+  mobile:
+    name: モバイル版（${{ matrix.label }}）
+    runs-on: ${{ matrix.os }}
+    # Android は 2 つの ABI を順に組むので長い
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # **ユニバーサル APK**（v3.0.0）。実機（arm64）とエミュレーター（x86_64）のどちらにも入るよう、2 つの ABI を 1 つの APK に入れる。
+          # 先頭（arm64）の APK を土台にして、ほかの ABI のライブラリを足す。**32 ビット（armeabi-v7a・x86）は組めない**:
+          # Kotlin を呼ぶ橋（manganis 0.7.10）が「Only 64-bit Android targets are supported」で止める（利用者の判断で 64 ビットだけ）
+          - os: ubuntu-latest
+            label: android
+            target: aarch64-linux-android
+            targets: aarch64-linux-android x86_64-linux-android
+          # iOS はシミュレーター向けと、**実機向け（署名なし）**を組む（v3.1 R-12）。実機向けは、利用者が無料の Apple ID で
+          # 署名し直して入れる（開発者登録は要らない。docs/release.md）
+          - os: macos-latest
+            label: ios
+            target: aarch64-apple-ios-sim
+            targets: aarch64-apple-ios-sim aarch64-apple-ios
+    env:
+      DIOXUS_CLI_VERSION: "0.7.10"
+    defaults:
+      run:
+        # bash と書くと pipefail が付く
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Rust と対象を入れる
+        run: |
+          rustup show
+          rustup target add ${{ matrix.targets }}
+
+      - name: NDK の場所を決める（Android）
+        if: matrix.label == 'android'
+        # ランナーに入っている NDK を使う。C の部品（ring など）を NDK の clang で組む
+        run: |
+          ndk="$ANDROID_NDK_LATEST_HOME"
+          bin="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          {
+            echo "NDK_HOME=$ndk"
+            echo "ANDROID_NDK_HOME=$ndk"
+            echo "JAVA_HOME=$JAVA_HOME_17_X64"
+            # ABI ごとの C の組み立て役（26 は Dioxus.toml の min_sdk）
+            for t in ${{ matrix.targets }}; do
+              clang="$t"
+              lower=$(echo "$t" | tr '-' '_')
+              upper=$(echo "$lower" | tr '[:lower:]' '[:upper:]')
+              echo "CC_${lower}=$bin/${clang}26-clang"
+              echo "AR_${lower}=$bin/llvm-ar"
+              echo "CARGO_TARGET_${upper}_LINKER=$bin/${clang}26-clang"
+            done
+          } >> "$GITHUB_ENV"
+
+      # **同梱の字体はリポジトリに無い**。土台は `include_bytes!` で読むので、組む前に取る
+      - name: 同梱フォントのキャッシュ
+        id: fonts
+        uses: actions/cache@v6
+        with:
+          path: assets/fonts
+          key: fonts-${{ hashFiles('tools/fetch-fonts.py') }}
+
+      - name: 同梱フォントを取得する
+        if: steps.fonts.outputs.cache-hit != 'true'
+        run: python3 tools/fetch-fonts.py
+
+      - name: 同梱フォントを確認する
+        run: python3 tools/fetch-fonts.py --check
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: mobile -> target
+          key: mobile-${{ matrix.label }}
+
+      # 画面に依存しない所（ブロックの区切り・作業の印・出力）の試験と書式・Lint は、ランナーの上で流す
+      - name: 書式・Lint・試験（Android のジョブだけ）
+        if: matrix.label == 'android'
+        working-directory: mobile
+        run: |
+          cargo fmt --check
+          cargo clippy --no-default-features --all-targets -- -D warnings
+          cargo test --no-default-features
+          # APK・.app に入る依存の著作権表示の一覧（アプリに埋める）が古くないか
+          rustup target add aarch64-apple-ios
+          python3 ../tools/build-licenses.py --mobile --check
+
+      # **トークンを渡し、向け先を決め、ほかの取得先へ逃げない**（v3.0.0）。トークンが無いと GitHub の API が 403 を返し、
+      # binstall は待ちきれずに別の取得先から x86_64 の macOS 版を拾った。それは Intel の Homebrew の OpenSSL
+      # （/usr/local/opt/openssl@3）を前提にしていて、Apple Silicon のランナーでは起動できずに落ちた
+      - name: Dioxus の CLI を入れる
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          case "$RUNNER_OS" in
+            macOS) host=aarch64-apple-darwin ;;
+            Linux) host=x86_64-unknown-linux-gnu ;;
+            *) echo "想定していない OS: $RUNNER_OS"; exit 1 ;;
+          esac
+          curl -L --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh | bash
+          cargo binstall -y --force --targets "$host" --disable-strategies quick-install,compile \
+            "dioxus-cli@$DIOXUS_CLI_VERSION"
+          file "$(command -v dx)"
+          dx --version
+
+      - name: APK を組む（Android）
+        if: matrix.label == 'android'
+        working-directory: mobile
+        # **`--target` を必ず渡す**。渡さないと dx は組む機械（ランナーは x86_64）に合わせて x86_64-linux-android で組み、
+        # ARM の実機に入らない APK になる（INSTALL_FAILED_NO_MATCHING_ABIS。v3.0.0 の 1 回目で踏んだ）。
+        # dx は 1 回に 1 つの ABI しか組まないので、ABI ごとに組んで `../out/abi/<対象>.apk` に分けて置く。
+        # 前の APK（キャッシュから戻ったもの・前の ABI のもの）を拾わないよう、組む前に消す
+        run: |
+          set -eu
+          mkdir -p ../out/abi
+          for t in ${{ matrix.targets }}; do
+            echo "::group::$t"
+            find target -name '*.apk' -delete 2>/dev/null || true
+            dx bundle --platform android --target "$t" --release --no-default-features --features mobile
+            apk=$(find target -name '*.apk' -path '*release*' | head -1)
+            test -n "$apk" || { echo "$t の APK が見つからない"; find target -name '*.apk'; exit 1; }
+            cp "$apk" "../out/abi/$t.apk"
+            echo "::endgroup::"
+          done
+          ls -l ../out/abi
+          # **配るのは release の組み立て**（v3.1 R-12）。dx は Dioxus.toml に署名の設定が無いと Gradle の debug で組み、
+          # デバッグ用の印（debuggable）付きの APK になる。dx が作った Gradle の作業場で assembleRelease を走らせ、
+          # 署名なしの release の APK を作る（署名は次の段で付ける。鍵を dx の設定に書かない）。
+          # dx は ABI ごとに組んでもほかの ABI の jniLibs を消さないので、1 回で両方の ABI が入る（次の段で確かめる）
+          gradlew=$(find target/dx -name gradlew -path '*android*' | head -1)
+          test -n "$gradlew" || { echo "dx の Gradle の作業場が見つからない"; exit 1; }
+          root=$(dirname "$gradlew")
+          echo "Gradle の作業場: $root"
+          find "$root" -path '*jniLibs*' -name '*.so' | sort
+          (cd "$root" && chmod +x gradlew && ./gradlew --no-daemon assembleRelease)
+          release=$(find "$root" -path '*outputs/apk/release*' -name '*.apk' | head -1)
+          test -n "$release" || { echo "release の APK が見つからない"; find "$root" -name '*.apk'; exit 1; }
+          cp "$release" ../out/release.apk
+          echo "release の APK: $release（$(du -h ../out/release.apk | cut -f1)）"
+
+      # シミュレーター向けと実機向けを順に組み、`../out/ios/<対象>/mdview.app` に分けて置く（v3.1 R-12）。
+      # **実機向けは署名しない**: dx は実機を指定したとき・--codesign のときだけ署名する。開発者登録が要らないよう、
+      # 署名は入れる人が無料の Apple ID で行う（Sideloadly・AltStore など。docs/release.md）
+      - name: .app を組む（iOS のシミュレーターと実機）
+        if: matrix.label == 'ios'
+        working-directory: mobile
+        run: |
+          set -eu
+          for t in ${{ matrix.targets }}; do
+            echo "::group::$t"
+            find target -name '*.app' -type d -prune -exec rm -rf {} + 2>/dev/null || true
+            dx build --platform ios --target "$t" --release --no-default-features --features mobile
+            app=$(find target -name '*.app' -type d -prune | head -1)
+            test -n "$app" || { echo "$t の .app が見つからない"; exit 1; }
+            mkdir -p "../out/ios/$t"
+            ditto "$app" "../out/ios/$t/mdview.app"
+            # 実機向けは arm64 の Mach-O であること（シミュレーター向けを取り違えない）
+            exe="../out/ios/$t/mdview.app/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "../out/ios/$t/mdview.app/Info.plist")"
+            file "$exe"
+            echo "::endgroup::"
+          done
+
+      # **秘密が無ければ署名しない**（PR・フォーク）。そのときは Release に載せない
+      - name: APK に署名する（Android）
+        if: matrix.label == 'android'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -eu
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          # 土台は release の組み立て（前の段。v3.1 R-12）
+          cp out/release.apk out/unsigned.apk
+          unzip -l out/unsigned.apk | grep ' lib/'
+          # **2 つの ABI のライブラリがそろっていること**（足りないと、その ABI の端末が入れるのを断る）
+          for abi in arm64-v8a x86_64; do
+            unzip -l out/unsigned.apk | grep -q " lib/${abi}/[^/]*\.so$" || { echo "APK に lib/${abi} が無い"; exit 1; }
+          done
+          # **デバッグ用の組み立てでないこと**（v3.1 R-12。debuggable の APK を配らない）
+          if "$tools/aapt2" dump badging out/unsigned.apk | grep -q "application-debuggable"; then
+            echo "APK がデバッグ用の組み立て（debuggable）になっている"; exit 1
+          fi
+          if [ -z "${KEYSTORE_BASE64:-}" ]; then
+            echo "署名の鍵（秘密）が無いので署名しない。Release にも載せない"
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          version=$(grep -m1 '^version' Cargo.toml | cut -d '"' -f 2)
+          mkdir -p dist
+          # **zipalign してから署名する**（apksigner の署名は整列のあとでないと壊れる）
+          "$tools/zipalign" -f -p 4 out/unsigned.apk out/aligned.apk
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/release.jks" \
+            --ks-pass env:KEYSTORE_PASSWORD --ks-key-alias "$KEY_ALIAS" --key-pass env:KEY_PASSWORD \
+            --out "dist/mdview-${version}-android.apk" out/aligned.apk
+          "$tools/apksigner" verify --print-certs "dist/mdview-${version}-android.apk"
+          rm -f "$RUNNER_TEMP/release.jks"
+
+      - name: 署名しない APK を残す（Android。確かめ用）
+        if: matrix.label == 'android'
+        uses: actions/upload-artifact@v7
+        with:
+          name: mobile-android-unsigned
+          path: out/unsigned.apk
+          retention-days: 14
+
+      # **release ジョブはこの名前（dist-*）で探す**。署名したときだけ出来る
+      - name: 署名した APK を Release へ回す（Android）
+        if: matrix.label == 'android' && hashFiles('dist/*.apk') != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: dist-android
+          path: dist/*.apk
+          if-no-files-found: error
+
+      # シミュレーター向けは .app の zip、実機向けは署名なしの .ipa（Payload/mdview.app の zip）にする（v3.1 R-12）
+      - name: .app と .ipa を残す（iOS）
+        if: matrix.label == 'ios'
+        run: |
+          set -eu
+          ditto -c -k --keepParent out/ios/aarch64-apple-ios-sim/mdview.app out/mdview-ios-simulator.zip
+          rm -rf out/ipa && mkdir -p out/ipa/Payload
+          ditto out/ios/aarch64-apple-ios/mdview.app out/ipa/Payload/mdview.app
+          app=out/ipa/Payload/mdview.app
+          # **ad-hoc 署名を付けておく**（v3.1 R-12）。署名の欄が無い実行ファイルだと、署名し直す道具が置き換える相手が無く、
+          # 署名しないまま送って「0xe800801c No code signature found」で入らなかった。ad-hoc 署名は証明書も Apple ID も
+          # 要らない中身の指紋だけの署名で、それだけでは iPhone に入らない（入れる人が無料の Apple ID で署名し直す）。
+          # 中の実行ファイル（ライブラリ・フレームワーク）から先に付け、最後に .app に付ける
+          echo "::group::.app の中身"
+          find "$app" -type f | sed "s|^$app/||" | sort
+          echo "::endgroup::"
+          find "$app" -depth \( -name '*.dylib' -o -name '*.framework' -o -name '*.appex' \) -print0 |
+            while IFS= read -r -d '' part; do
+              codesign --force --sign - --timestamp=none "$part"
+            done
+          codesign --force --sign - --timestamp=none "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign -dv "$app" 2>&1 | head -5
+          (cd out/ipa && ditto -c -k --sequesterRsrc --keepParent Payload ../mdview-ios-device-unsigned.ipa)
+          unzip -l out/mdview-ios-device-unsigned.ipa | head -5
+          ls -l out
+          # Release に載せる名前（v3.1.1）。署名は ad-hoc だけなので `unsigned` と名に出す
+          version=$(grep -m1 '^version' Cargo.toml | cut -d '"' -f 2)
+          mkdir -p dist
+          cp out/mdview-ios-device-unsigned.ipa "dist/mdview-${version}-ios-unsigned.ipa"
+
+      - uses: actions/upload-artifact@v7
+        if: matrix.label == 'ios'
+        with:
+          name: mobile-ios-simulator
+          path: out/mdview-ios-simulator.zip
+          retention-days: 14
+
+      # **release ジョブはこの名前（dist-*）で探す**（v3.1.1）。入れる人が無料の Apple ID で署名し直して入れる
+      # （開発者登録は要らない。docs/release.md §8-12）。Release を作らない実行（PR など）でも、ここから落とせる
+      - name: .ipa を Release へ回す（iOS）
+        if: matrix.label == 'ios'
+        uses: actions/upload-artifact@v7
+        with:
+          name: dist-ios
+          path: dist/*.ipa
+          if-no-files-found: error
+
+  # **版数が新しければ、タグを打って Release を作る**（2026-10-13）。
+  #
+  # main への push のときだけ走る（PR・手動起動では走らない）。`check` が
+  # 終わってから、**一部の OS が落ちても走る**（Windows がそろっていれば配る。
+  # Linux / macOS が欠けたら説明文の先頭に書く。tools/release/make-release.sh）。
+  # 実行が取り消されたとき（手で取り消した・待っている間に次の push が来た）は走らない。
+  #
+  # Actions が打つタグでは、ほかのワークフローは起動しない（GitHub の決まり）。
+  # release.yml が重ねて走ることは無い
+  release:
+    name: タグと Release を作る
+    # モバイル版（v3 R-03）の署名した APK も待つ。落ちても PC 版は配る
+    needs: [check, mobile]
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      # タグの push と Release の作成
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 配る版かを見る
+        id: version
+        run: |
+          version=$(grep -m1 '^version' Cargo.toml | cut -d '"' -f 2)
+          tag="v$version"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          # **配った版は配り直さない。** タグが在れば何もしない（普段の push）。
+          # タグは Release を公開したときに出来る（下書きのうちは出来ない）ので、
+          # 途中で止まった下書きは「まだ配っていない」と見て作り直す
+          # **この実行のコミットが main の先頭でなければ配らない**（2026-10-20）。Actions のトークンは
+          # ブランチの先頭でないコミットへタグを打てず、Release を作る呼び出しが 403 で拒まれる
+          # （本体で踏んだ）。後から push した分の実行が、同じ版をまだ配っていないと見て配る
+          head=$(git ls-remote origin refs/heads/main | cut -f 1)
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then
+            echo "$tag は配布済み。リリースしない（版数を上げれば配る）"
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          elif [ "$head" != "$GITHUB_SHA" ]; then
+            echo "$tag はまだ無いが、この実行（$GITHUB_SHA）は main の先頭（$head）ではない。後の実行に任せる"
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "$tag はまだ無い。配る"
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: この実行の配布物を落とす
+        if: steps.version.outputs.release == 'true'
+        # 全部の OS が落ちていると 1 つも無い。そのときは次の段が理由を出して止める
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+
+      - name: 検査・照合値・説明文
+        if: steps.version.outputs.release == 'true'
+        run: bash tools/release/make-release.sh "${{ steps.version.outputs.tag }}" dist
+
+      - name: タグを打って Release を作る
+        if: steps.version.outputs.release == 'true'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -eu
+          # **前に途中で止まった下書きがあれば消す**（タグはまだ無い）
+          if gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null | grep -qx true; then
+            echo "前の下書きを消す: $TAG"
+            gh release delete "$TAG" --yes
+          fi
+          # プレリリース（`-alpha` など）はその印を付ける
+          flags=""
+          case "$TAG" in
+            *-*) flags="--prerelease" ;;
+          esac
+          # **下書きで作って全部載せてから、公開する。** 公開したときに、この実行のコミット
+          # （試験して包んだもの）へタグが出来る。載せている途中で止まっても、
+          # 欠けた Release が公開されたり、タグだけが残ったりしない
+          gh release create "$TAG" dist/* --draft --target "$GITHUB_SHA" \
+            --title "$TAG" --notes-file release-notes.md $flags
+          gh release edit "$TAG" --draft=false
+          echo "作った: $(gh release view "$TAG" --json url --jq .url)"

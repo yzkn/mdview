@@ -1,0 +1,16 @@
+{
+  "id": "sample.lint-external",
+  "name": "見本（外部の linter・Python）",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "description": "パソコンに入っている linter（ruff・shellcheck・yamllint・markdownlint・hadolint・sqlfluff・PSScriptAnalyzer など）でコードブロックを検査する。Python 3.9 以降が要る",
+  "enabledByDefault": false,
+  "process": { "command": "python", "args": ["lint_external.py"] },
+  "permissions": ["document.read"],
+  "contributes": {
+    "commands": [
+      { "id": "sample.lint-external.document", "title": "外部の linter で検査する" },
+      { "id": "sample.lint-external.tools", "title": "使える外部の linter を見る" }
+    ]
+  }
+}
